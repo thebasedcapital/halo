@@ -2790,7 +2790,8 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
             }
         }
     }
-    if (options.requested_codec == "auto" && starts_with(chunk.raw, "\x89PNG\r\n\x1a\n")) {
+    if (options.requested_codec == "auto" && options.intent != "hot" && options.intent != "agent" &&
+        starts_with(chunk.raw, "\x89PNG\r\n\x1a\n")) {
         const halo::png_structure::Range range{0, chunk.raw.size()};
         if (auto png = halo::png_structure::encode(chunk.raw, std::span(&range, 1));
             png && png->size() < payload.size()) {
