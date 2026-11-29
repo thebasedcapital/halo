@@ -11,6 +11,7 @@
 #include "halo_container_lane.hpp"
 #include "halo_fastq_codec.hpp"
 #include "halo_vcf_codec.hpp"
+#include "halo_bed_codec.hpp"
 #include "halo_lzma.hpp"
 #include "halo_bcj.hpp"
 #include "halo_sketch.hpp"
@@ -90,7 +91,8 @@ constexpr int kCodecSafetensorsDelta = 30; // HSN3 zero-float tensor-aware safet
 constexpr int kCodecGgufDelta = 31;        // HGD2 zero-float tensor-aware GGUF delta
 constexpr int kCodecBioFastq = 32;         // HFQ1 zero-float genomics FASTQ/FASTA/.fastq.gz codec
 constexpr int kCodecBioVcf = 33;           // HVC1 zero-float genomics PBWT VCF/.vcf.gz codec
-constexpr int kCodecBioFastqPair = 34;     // HFQ1 Mode 4 paired-end R1->R2 cross-mate delta codec
+constexpr int kCodecBioFastqPair = 34;     // HFQ1 Mode 4/5 paired-end R1->R2 cross-mate delta codec
+constexpr int kCodecBioBedGff = 35;        // HBG1 zero-float genomics BED/GFF3/GTF/PAF codec
 constexpr int kCodecDeflate = 0;  // legacy zlib DEFLATE decode/forced-codec support
 using Sha256Digest = std::array<std::uint8_t, 32>;
 constexpr int kCodecZstd = 1;     // zstd — general-purpose auto fallback
@@ -325,6 +327,7 @@ struct PreparedChunkPart {
     std::size_t mapped_size = 0;               // 0 => full mapped_weight->size
     bool mapped_bio = false;                   // true => route mapped slice to HFQ1 genomics lane
     bool mapped_vcf = false;                   // true => route mapped slice to HVC1 PBWT VCF lane
+    bool mapped_bed = false;                   // true => route mapped slice to HBG1 BED/GFF3/GTF/PAF lane
     std::string hash;
     int codec = kCodecRaw;
     std::vector<std::uint8_t> stored_payload;
@@ -1024,12 +1027,14 @@ std::string codec_name(int codec) {
     if (codec == kCodecBioFastq) return "bio-fastq";
     if (codec == kCodecBioVcf) return "bio-vcf";
     if (codec == kCodecBioFastqPair) return "bio-fastq-pair";
+    if (codec == kCodecBioBedGff) return "bio-bed";
     return "unknown-" + std::to_string(codec);
 }
 
 int codec_id(const std::string& name) {
     if (name == "bio-fastq" || name == "hfq1" || name == "fastq") return kCodecBioFastq;
     if (name == "bio-vcf" || name == "hvc1" || name == "vcf") return kCodecBioVcf;
+    if (name == "bio-bed" || name == "hbg1" || name == "bed" || name == "gtf" || name == "gff" || name == "gff3" || name == "paf") return kCodecBioBedGff;
     if (name == "hvm") return kCodecHvm;
     if (name == "llm-ac-hrr") return kCodecLlmAcHrr;
     if (name == "llm-ac-det" || name == "llm-ac-det2" || name == "llm-ac-det2-adapt") return kCodecLlmAcDet;
@@ -1704,6 +1709,7 @@ std::vector<std::uint8_t> encode_payload(int codec, const std::vector<std::uint8
     if (codec == kCodecSafetensorsWeight) return halo_native_safetensors::encode_payload(raw);
     if (codec == kCodecBioFastq) return halo::bio::encode_payload(raw);
     if (codec == kCodecBioVcf) return halo::vcf::encode_payload(raw);
+    if (codec == kCodecBioBedGff) return halo::bed::encode_payload(raw);
     throw std::runtime_error("unsupported encode codec");
 }
 
@@ -1741,6 +1747,7 @@ std::vector<std::uint8_t> decode_payload(int codec, const std::vector<std::uint8
     if (codec == kCodecSafetensorsWeight) return halo_native_safetensors::decode_payload(payload);
     if (codec == kCodecBioFastq) return halo::bio::decode_payload(payload);
     if (codec == kCodecBioVcf) return halo::vcf::decode_payload(payload);
+    if (codec == kCodecBioBedGff) return halo::bed::decode_payload(payload);
     throw std::runtime_error("unsupported decode codec");
 }
 
@@ -1754,6 +1761,7 @@ int choose_codec(const std::vector<std::uint8_t>& raw, const std::string& reques
     }
     if (halo::bio::is_bio_candidate(raw)) return kCodecBioFastq;
     if (halo::vcf::is_vcf_candidate(raw)) return kCodecBioVcf;
+    if (halo::bed::is_bed_candidate(raw)) return kCodecBioBedGff;
     if (jsonl_column_candidate(raw)) return kCodecJsonlColumnXz;
     if (csv_column_candidate(raw)) return kCodecCsvColumnZstd;
     if (has_llm && halo::is_probably_text(raw)) return kCodecLlmAcDet;
@@ -2672,16 +2680,32 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
     if (chunk.mapped_weight && chunk_raw_size(chunk) > 0) {
         const auto view = mapped_chunk_span(chunk);
         std::vector<std::uint8_t> payload;
-        if (chunk.mapped_bio || chunk.mapped_vcf) {
-            chunk.codec = chunk.mapped_vcf ? kCodecBioVcf : kCodecBioFastq;
+        if (chunk.mapped_bio || chunk.mapped_vcf || chunk.mapped_bed) {
+            chunk.codec = chunk.mapped_vcf ? kCodecBioVcf : (chunk.mapped_bed ? kCodecBioBedGff : kCodecBioFastq);
             try {
                 payload = chunk.mapped_vcf ? halo::vcf::encode_payload(view)
-                                           : halo::bio::encode_payload(view);
+                                           : (chunk.mapped_bed ? halo::bed::encode_payload(view)
+                                                               : halo::bio::encode_payload(view));
             } catch (const std::exception&) {
                 if (options.requested_codec != "auto") throw;
                 if (view.size() < (1ull << 31)) {
                     chunk.codec = kCodecZstd;
                     payload = zstd_encode(std::vector<std::uint8_t>(view.begin(), view.end()), 3);
+                } else {
+                    chunk.codec = kCodecRaw;
+                    payload.assign(view.begin(), view.end());
+                }
+            }
+            if (options.requested_codec == "auto" && payload.size() >= view.size()) {
+                if (view.size() < (1ull << 31)) {
+                    auto z = zstd_encode(std::vector<std::uint8_t>(view.begin(), view.end()), 3);
+                    if (z.size() < view.size()) {
+                        chunk.codec = kCodecZstd;
+                        payload = std::move(z);
+                    } else {
+                        chunk.codec = kCodecRaw;
+                        payload.assign(view.begin(), view.end());
+                    }
                 } else {
                     chunk.codec = kCodecRaw;
                     payload.assign(view.begin(), view.end());
@@ -2760,7 +2784,7 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
             chunk.codec = choose_codec(chunk.raw, options.requested_codec, !options.llm.model_path.empty());
         }
         const bool sniffed_weight = options.requested_codec == "auto" &&
-            (chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecBioFastq || chunk.codec == kCodecBioVcf);
+            (chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecBioFastq || chunk.codec == kCodecBioVcf || chunk.codec == kCodecBioBedGff);
         bool incumbent_ready = false;
         if (chunk.codec == kCodecZstd && !chunk.exec_regions.empty() && cm3_lane_open() && !plain_cm3_needed()) {
             // The filtered zstd frame already stands in for the plain one: the filtered HCM3 candidate
@@ -2809,7 +2833,7 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
     // Standalone large binary streams (including tar) need the same context as
     // text. Keep automatic predictor histories bounded by the solid limit.
     if (cm3_lane_open() && chunk.codec != kCodecGgufWeight && chunk.codec != kCodecSafetensorsWeight &&
-        chunk.codec != kCodecBioFastq && chunk.codec != kCodecBioVcf && chunk.codec != kCodecLlmAcDet) {
+        chunk.codec != kCodecBioFastq && chunk.codec != kCodecBioVcf && chunk.codec != kCodecBioBedGff && chunk.codec != kCodecLlmAcDet) {
         if (plain_cm3_needed()) {
             auto cm_payload = halo::cm3::encode(chunk.raw);
             if (cm_payload.size() < payload.size()) {
@@ -2855,7 +2879,7 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
         }
     }
     if (options.requested_codec == "auto" && options.intent != "hot" && options.intent != "agent" &&
-        chunk.codec != kCodecBioFastq && chunk.codec != kCodecBioVcf && halo::container_lane::candidate(chunk.raw)) {
+        chunk.codec != kCodecBioFastq && chunk.codec != kCodecBioVcf && chunk.codec != kCodecBioBedGff && halo::container_lane::candidate(chunk.raw)) {
         if (auto expanded = halo::container_lane::encode(chunk.raw, options.container_inflated_budget, nullptr, options.profile == "max" || options.enable_prior);
             expanded && expanded->size() + 16 < payload.size()) {
             chunk.codec = kCodecContainerCm3;
@@ -3659,7 +3683,12 @@ PreparedPackEntry load_pack_entry(const InputEntry& entry, const PackOptions& op
     const bool allow_vcf_mmap =
         (options.requested_codec == "auto" || options.requested_codec == "bio-vcf" || options.requested_codec == "hvc1" || options.requested_codec == "vcf") &&
         options.llm.model_path.empty() && !options.enable_context;
-    if (allow_weight_mmap || allow_bio_mmap || allow_vcf_mmap) {
+    const bool allow_bed_mmap =
+        (options.requested_codec == "auto" || options.requested_codec == "bio-bed" || options.requested_codec == "hbg1" ||
+         options.requested_codec == "bed" || options.requested_codec == "gtf" || options.requested_codec == "gff" ||
+         options.requested_codec == "gff3" || options.requested_codec == "paf") &&
+        options.llm.model_path.empty() && !options.enable_context;
+    if (allow_weight_mmap || allow_bio_mmap || allow_vcf_mmap || allow_bed_mmap) {
         std::error_code ec;
         const auto fsz = fs::file_size(entry.source, ec);
         if (!ec && fsz >= 8ull * 1024ull * 1024ull) {
@@ -3676,11 +3705,14 @@ PreparedPackEntry load_pack_entry(const InputEntry& entry, const PackOptions& op
                 }
                 const bool is_bio_stream = allow_bio_mmap && halo::bio::is_bio_stream_candidate(mf->span());
                 const bool is_vcf_stream = !is_bio_stream && allow_vcf_mmap && halo::vcf::is_vcf_stream_candidate(mf->span());
-                if (is_bio_stream || is_vcf_stream) {
+                const bool is_bed_stream = !is_bio_stream && !is_vcf_stream && allow_bed_mmap && halo::bed::is_bed_stream_candidate(mf->span());
+                if (is_bio_stream || is_vcf_stream || is_bed_stream) {
                     constexpr std::size_t kBioChunkTargetBytes = 64ull * 1024ull * 1024ull;
                     const auto spans = is_vcf_stream
                         ? halo::vcf::plan_vcf_chunks(mf->span(), kBioChunkTargetBytes)
-                        : halo::bio::plan_bio_chunks(mf->span(), kBioChunkTargetBytes);
+                        : (is_bed_stream
+                               ? halo::bed::plan_bed_chunks(mf->span(), kBioChunkTargetBytes)
+                               : halo::bio::plan_bio_chunks(mf->span(), kBioChunkTargetBytes));
                     if (!spans.empty()) {
                         prepared.mapped_file = std::move(mf);
                         if (spans.size() == 1u) {
@@ -3692,6 +3724,7 @@ PreparedPackEntry load_pack_entry(const InputEntry& entry, const PackOptions& op
                             part.mapped_size = spans[0].second;
                             part.mapped_bio = is_bio_stream;
                             part.mapped_vcf = is_vcf_stream;
+                            part.mapped_bed = is_bed_stream;
                             part.hash = prepared.hash;
                             prepared.chunks.push_back(std::move(part));
                         } else {
@@ -3706,6 +3739,7 @@ PreparedPackEntry load_pack_entry(const InputEntry& entry, const PackOptions& op
                                 part.mapped_size = len;
                                 part.mapped_bio = is_bio_stream;
                                 part.mapped_vcf = is_vcf_stream;
+                                part.mapped_bed = is_bed_stream;
                                 part.hash = sha256_hex(slice);
                                 prepared.mapped_file->drop_range(off, len);
                                 prepared.chunks.push_back(std::move(part));
@@ -4510,6 +4544,14 @@ std::optional<std::string> paired_r1_key_for_r2(const std::string& archive_path)
         {"_R2_001.fq", "_R1_001.fq"},
         {".R2.fastq", ".R1.fastq"},
         {".R2.fq", ".R1.fq"},
+        {"_2.fastq.gz", "_1.fastq.gz"},
+        {"_2.fq.gz", "_1.fq.gz"},
+        {"_R2.fastq.gz", "_R1.fastq.gz"},
+        {"_R2.fq.gz", "_R1.fq.gz"},
+        {"_R2_001.fastq.gz", "_R1_001.fastq.gz"},
+        {"_R2_001.fq.gz", "_R1_001.fq.gz"},
+        {".R2.fastq.gz", ".R1.fastq.gz"},
+        {".R2.fq.gz", ".R1.fq.gz"},
     };
     for (const auto& [r2s, r1s] : kSuffixPairs) {
         if (archive_path.size() > r2s.size() &&
@@ -4547,7 +4589,10 @@ void apply_bio_paired_deltas(
         const auto r1_span = entry_bytes(entries[it->second]);
         const auto r2_span = entry_bytes(entries[i]);
         if (r1_span.empty() || r2_span.empty() || r1_span.size() > kMaxPairedBytes || r2_span.size() > kMaxPairedBytes) continue;
-        if (r1_span[0] != '@' || r2_span[0] != '@') continue;
+        const auto is_fq_or_gz = [](std::span<const std::uint8_t> s) {
+            return s[0] == '@' || (s.size() >= 18u && s[0] == 0x1fu && s[1] == 0x8bu && s[2] == 0x08u);
+        };
+        if (!is_fq_or_gz(r1_span) || !is_fq_or_gz(r2_span)) continue;
         if (!halo::bio::is_bio_candidate(r1_span) || !halo::bio::is_bio_candidate(r2_span)) continue;
         jobs.push_back({it->second, i, std::nullopt});
     }
@@ -4980,10 +5025,10 @@ void pack_archive(const fs::path& source, const fs::path& archive, const PackOpt
         const bool is_image = !prepared.ladder.is_null();
         const bool cdc_file = prepared.chunks.size() != 1 || prepared.chunks.front().hash != prepared.hash;
         const auto first_codec = prepared.chunks.empty() ? kCodecRaw : prepared.chunks.front().codec;
-        const bool bio_multi_chunk = (first_codec == kCodecBioFastq || first_codec == kCodecBioVcf || first_codec == kCodecBioFastqPair);
+        const bool bio_multi_chunk = (first_codec == kCodecBioFastq || first_codec == kCodecBioVcf || first_codec == kCodecBioFastqPair || first_codec == kCodecBioBedGff);
         const std::string codec_layer = (cdc_file && !bio_multi_chunk) ? "native-cdc-zstd" : "native-" + codec_name(first_codec);
         const bool text_codec = first_codec == kCodecLlmAc || first_codec == kCodecLlmAcHrr || first_codec == kCodecLlmAcDet || first_codec == kCodecCsvColumnZstd || first_codec == kCodecCsvColumnXz || first_codec == kCodecJsonlColumnXz;
-        const halo::json modality = is_image ? halo::json("image") : ((first_codec == kCodecBioFastq || first_codec == kCodecBioVcf || first_codec == kCodecBioFastqPair) ? halo::json("genomics") : (text_codec ? halo::json("text") : ((first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight || first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta) ? halo::json("weight") : halo::json("binary"))));
+        const halo::json modality = is_image ? halo::json("image") : ((first_codec == kCodecBioFastq || first_codec == kCodecBioVcf || first_codec == kCodecBioFastqPair || first_codec == kCodecBioBedGff) ? halo::json("genomics") : (text_codec ? halo::json("text") : ((first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight || first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta) ? halo::json("weight") : halo::json("binary"))));
         files.push_back(file_record(prepared.entry, entry_raw_size(prepared), prepared.hash, chunk_refs, codec_layer, modality, prepared.ladder));
         if (options.enable_index) { if (auto bundle = halo::hrr_bundle_chunk_refs(file_chunk_hashes, hrr_chunk_vectors)) hrr_file_bundles[prepared.entry.archive_path] = *bundle; }
         if (options.enable_context) context_entries.push_back({prepared.entry.archive_path, prepared.raw});
@@ -5007,7 +5052,7 @@ void pack_archive(const fs::path& source, const fs::path& archive, const PackOpt
             {"codec", chunk.codec},
             {"codec_name", chunk.codec_name},
             {"fidelity", "L4"},
-            {"modality", (chunk.codec == kCodecBioFastq || chunk.codec == kCodecBioVcf || chunk.codec == kCodecBioFastqPair) ? "genomics" : ((chunk.codec == kCodecLlmAc || chunk.codec == kCodecLlmAcHrr || chunk.codec == kCodecLlmAcDet || chunk.codec == kCodecCsvColumnZstd || chunk.codec == kCodecCsvColumnXz || chunk.codec == kCodecJsonlColumnXz) ? "text" : ((chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecSafetensorsDelta || chunk.codec == kCodecGgufDelta) ? "weight" : "binary"))},
+            {"modality", (chunk.codec == kCodecBioFastq || chunk.codec == kCodecBioVcf || chunk.codec == kCodecBioFastqPair || chunk.codec == kCodecBioBedGff) ? "genomics" : ((chunk.codec == kCodecLlmAc || chunk.codec == kCodecLlmAcHrr || chunk.codec == kCodecLlmAcDet || chunk.codec == kCodecCsvColumnZstd || chunk.codec == kCodecCsvColumnXz || chunk.codec == kCodecJsonlColumnXz) ? "text" : ((chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecSafetensorsDelta || chunk.codec == kCodecGgufDelta) ? "weight" : "binary"))},
             {"encrypted", chunk.encrypted},
             {"encryption", chunk.encryption},
             {"payload_sha256", chunk.payload_sha256},
@@ -6493,6 +6538,279 @@ void grep_cli(const fs::path& archive, const std::string& pattern, std::size_t l
     std::cout << (compact_json ? report.dump() : report.dump(2)) << "\n";
 }
 
+bool archive_has_bio_queryable_files(const halo::json& metadata, const halo::json& files) {
+    const auto& chunks = metadata.value("chunks", halo::json::object());
+    for (const auto& f : files) {
+        const auto refs = f.value("chunks", halo::json::array());
+        if (refs.empty()) continue;
+        const auto h = refs[0].value("hash", std::string());
+        if (!chunks.contains(h)) continue;
+        const int c = chunks[h].value("codec", kCodecRaw);
+        if (c == kCodecBioVcf || c == kCodecBioBedGff) return true;
+    }
+    return false;
+}
+
+halo::json bio_query_archive(
+    const fs::path& archive,
+    const halo::json& metadata,
+    const halo::json& files,
+    const EncryptionContext& encryption_context,
+    const halo::json& args,
+    std::optional<std::uint64_t> remaining,
+    std::uint64_t* bytes_decoded_acc
+) {
+    const auto& chunks_meta = metadata.value("chunks", halo::json::object());
+    const std::string want_path = args.value("path", std::string());
+    const std::string region_spec = args.value("region", std::string());
+    const std::string rsid = args.value("rsid", std::string());
+    const std::string feature = args.value("feature", std::string());
+    const bool include_header = args.value("include_header", false);
+    const bool info_only = args.value("info_only", false);
+    const std::size_t limit = static_cast<std::size_t>(std::max<std::int64_t>(1, args.value("limit", 100)));
+    std::vector<std::string> want_samples;
+    if (args.contains("samples") && args["samples"].is_array()) {
+        for (const auto& s : args["samples"]) {
+            if (s.is_string()) want_samples.push_back(s.get<std::string>());
+        }
+    }
+
+    std::string q_chrom;
+    std::uint64_t q_start = 0;
+    std::uint64_t q_end = 0;
+    if (!region_spec.empty()) {
+        if (!halo::vcf::parse_region(region_spec, q_chrom, q_start, q_end)) {
+            throw std::runtime_error("invalid genomic region: " + region_spec);
+        }
+    }
+
+    // Locate target genomic file (HVC1 or HBG1)
+    std::vector<std::size_t> candidates;
+    std::optional<std::size_t> target_idx;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        const auto refs = files[i].value("chunks", halo::json::array());
+        if (refs.empty()) continue;
+        const auto h = refs[0].value("hash", std::string());
+        if (!chunks_meta.contains(h)) continue;
+        const int c = chunks_meta[h].value("codec", kCodecRaw);
+        if (c != kCodecBioVcf && c != kCodecBioBedGff) continue;
+        candidates.push_back(i);
+        const std::string fp = files[i].value("path", std::string());
+        if (!want_path.empty() && (fp == want_path || fs::path(fp).filename().string() == want_path)) {
+            target_idx = i;
+            break;
+        }
+    }
+    if (!target_idx) {
+        if (want_path.empty() && candidates.size() == 1u) {
+            target_idx = candidates[0];
+        } else if (candidates.empty()) {
+            throw std::runtime_error("archive contains no HVC1 VCF or HBG1 BED/GFF3/GTF files");
+        } else {
+            std::string avail;
+            for (const auto ci : candidates) {
+                if (!avail.empty()) avail += ", ";
+                avail += files[ci].value("path", std::string());
+            }
+            throw std::runtime_error("specify path for bio_query; available genomic files: " + avail);
+        }
+    }
+
+    const auto& f = files[*target_idx];
+    const std::string target_path = f.value("path", std::string());
+    const auto refs = f.value("chunks", halo::json::array());
+    const int first_codec = chunks_meta.at(refs[0].at("hash").get<std::string>()).value("codec", kCodecRaw);
+
+    std::uint64_t blocks_total = 0;
+    std::uint64_t blocks_decoded = 0;
+    std::uint64_t raw_bytes_total = 0;
+    std::uint64_t raw_bytes_decoded = 0;
+    std::uint64_t total_records = 0;
+    std::uint64_t matched_total = 0;
+    bool any_indexed = false;
+    bool is_gz_wrapped = false;
+    bool truncated = false;
+    std::vector<std::string> sample_names;
+    std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> chrom_bounds;
+    halo::json header_lines = halo::json::array();
+    halo::json rows = halo::json::array();
+
+    auto merge_chrom = [&](const std::string& ch, std::uint64_t pmin, std::uint64_t pmax) {
+        auto it = chrom_bounds.find(ch);
+        if (it == chrom_bounds.end()) chrom_bounds.emplace(ch, std::make_pair(pmin, pmax));
+        else {
+            if (pmin < it->second.first) it->second.first = pmin;
+            if (pmax > it->second.second) it->second.second = pmax;
+        }
+    };
+
+    for (std::size_t ci = 0; ci < refs.size(); ++ci) {
+        const std::string h = refs[ci].at("hash").get<std::string>();
+        const auto& cm = chunks_meta.at(h);
+        const int c = cm.value("codec", kCodecRaw);
+        const auto stored = read_stored_chunk(archive, cm, h, encryption_context);
+
+        if (c == kCodecBioVcf) {
+            const auto idx = halo::vcf::inspect_vcf_index(stored);
+            any_indexed = any_indexed || idx.indexed;
+            is_gz_wrapped = is_gz_wrapped || idx.is_gzip_wrapped;
+            blocks_total += idx.num_blocks;
+            raw_bytes_total += idx.raw_bytes > 0 ? idx.raw_bytes : cm.value("original_size", 0ULL);
+            total_records += idx.total_variants;
+            if (ci == 0u && !idx.samples.empty()) sample_names = idx.samples;
+            for (const auto& cr : idx.chrom_ranges) merge_chrom(cr.chrom, cr.pos_min, cr.pos_max);
+
+            if (!info_only && rows.size() < limit) {
+                halo::vcf::VcfQuery vq;
+                vq.chrom = q_chrom;
+                vq.pos_start = q_start;
+                vq.pos_end = q_end;
+                vq.rsid = rsid;
+                vq.samples = want_samples;
+                vq.limit = limit - rows.size();
+                vq.include_header = (include_header && ci == 0u);
+                vq.info_only = false;
+
+                // Budget preflight over overlapping sub-blocks
+                if (remaining && idx.indexed) {
+                    std::uint64_t est = 0;
+                    for (std::size_t bi = 0; bi < idx.blocks.size(); ++bi) {
+                        bool ov = vq.chrom.empty() && vq.pos_start == 0 && vq.pos_end == 0;
+                        for (const auto& rg : idx.blocks[bi].ranges) {
+                            auto strip_chr = [](std::string_view s) {
+                                return (s.size() > 3 && (s[0] == 'c' || s[0] == 'C') && (s[1] == 'h' || s[1] == 'H') && (s[2] == 'r' || s[2] == 'R')) ? s.substr(3) : s;
+                            };
+                            if (!vq.chrom.empty() && strip_chr(rg.chrom) != strip_chr(vq.chrom)) continue;
+                            if (vq.pos_start != 0 && rg.pos_max < vq.pos_start) continue;
+                            if (vq.pos_end != 0 && rg.pos_min > vq.pos_end) continue;
+                            ov = true;
+                            break;
+                        }
+                        if (ov || (bi == 0u && vq.include_header)) est += idx.blocks[bi].raw_size;
+                    }
+                    if (raw_bytes_decoded + est > *remaining) {
+                        throw std::runtime_error("bio_query requires " + std::to_string(est) +
+                            " raw bytes, exceeding remaining session decode budget " + std::to_string(*remaining - raw_bytes_decoded));
+                    }
+                }
+                const auto qr = halo::vcf::query_vcf_payload(stored, vq, sample_names);
+                blocks_decoded += qr.blocks_decoded;
+                raw_bytes_decoded += qr.raw_bytes_decoded;
+                matched_total += qr.variants_matched;
+                if (qr.truncated) truncated = true;
+                for (const auto& hl : qr.header_lines) header_lines.push_back(hl);
+                for (const auto& ml : qr.matched_lines) rows.push_back(ml);
+            }
+        } else if (c == kCodecBioBedGff) {
+            const auto idx = halo::bed::inspect_bed_index(stored);
+            any_indexed = any_indexed || idx.indexed;
+            is_gz_wrapped = is_gz_wrapped || idx.is_gzip_wrapped;
+            blocks_total += idx.num_blocks;
+            raw_bytes_total += idx.raw_bytes > 0 ? idx.raw_bytes : cm.value("original_size", 0ULL);
+            total_records += idx.total_records;
+            for (const auto& cr : idx.chrom_ranges) merge_chrom(cr.chrom, cr.pos_min, cr.pos_max);
+
+            if (!info_only && rows.size() < limit) {
+                halo::bed::BedQuery bq;
+                bq.chrom = q_chrom;
+                bq.pos_start = q_start;
+                bq.pos_end = q_end;
+                bq.feature = !feature.empty() ? feature : rsid;
+                bq.limit = limit - rows.size();
+                bq.include_header = (include_header && ci == 0u);
+                bq.info_only = false;
+
+                if (remaining && idx.indexed) {
+                    std::uint64_t est = 0;
+                    for (std::size_t bi = 0; bi < idx.blocks.size(); ++bi) {
+                        bool ov = bq.chrom.empty() && bq.pos_start == 0 && bq.pos_end == 0;
+                        for (const auto& rg : idx.blocks[bi].ranges) {
+                            auto strip_chr = [](std::string_view s) {
+                                return (s.size() > 3 && (s[0] == 'c' || s[0] == 'C') && (s[1] == 'h' || s[1] == 'H') && (s[2] == 'r' || s[2] == 'R')) ? s.substr(3) : s;
+                            };
+                            if (!bq.chrom.empty() && strip_chr(rg.chrom) != strip_chr(bq.chrom)) continue;
+                            if (bq.pos_start != 0 && rg.pos_max < bq.pos_start) continue;
+                            if (bq.pos_end != 0 && rg.pos_min > bq.pos_end) continue;
+                            ov = true;
+                            break;
+                        }
+                        if (ov || (bi == 0u && bq.include_header)) est += idx.blocks[bi].raw_size;
+                    }
+                    if (raw_bytes_decoded + est > *remaining) {
+                        throw std::runtime_error("bio_query requires " + std::to_string(est) +
+                            " raw bytes, exceeding remaining session decode budget " + std::to_string(*remaining - raw_bytes_decoded));
+                    }
+                }
+                const auto qr = halo::bed::query_bed_payload(stored, bq);
+                blocks_decoded += qr.blocks_decoded;
+                raw_bytes_decoded += qr.raw_bytes_decoded;
+                matched_total += qr.records_matched;
+                if (qr.truncated) truncated = true;
+                for (const auto& hl : qr.header_lines) header_lines.push_back(hl);
+                for (const auto& ml : qr.matched_lines) rows.push_back(ml);
+            }
+        }
+    }
+
+    if (bytes_decoded_acc) *bytes_decoded_acc += raw_bytes_decoded;
+
+    halo::json cr_json = halo::json::array();
+    for (const auto& [ch, mm] : chrom_bounds) {
+        cr_json.push_back({{"chrom", ch}, {"pos_min", mm.first}, {"pos_max", mm.second}});
+    }
+    halo::json sample_preview = halo::json::array();
+    for (std::size_t i = 0; i < std::min<std::size_t>(sample_names.size(), 20u); ++i) {
+        sample_preview.push_back(sample_names[i]);
+    }
+
+    return {
+        {"path", target_path},
+        {"codec", codec_name(first_codec)},
+        {"indexed", any_indexed},
+        {"is_gzip_wrapped", is_gz_wrapped},
+        {"info_only", info_only},
+        {"region", region_spec},
+        {"blocks_total", blocks_total},
+        {"blocks_decoded", blocks_decoded},
+        {"raw_bytes_total", raw_bytes_total},
+        {"raw_bytes_decoded", raw_bytes_decoded},
+        {"total_records", total_records},
+        {"sample_count", sample_names.size()},
+        {"sample_preview", sample_preview},
+        {"chrom_ranges", cr_json},
+        {"matched", matched_total},
+        {"returned", rows.size()},
+        {"truncated", truncated},
+        {"header_lines", header_lines},
+        {"rows", rows},
+    };
+}
+
+void bio_query_cli(const fs::path& archive, const halo::json& args, bool as_json, const std::string& password) {
+    auto footer = halo::read_footer_metadata(archive);
+    auto metadata = metadata_with_manifest_files(archive, std::move(footer.first));
+    metadata["_metadata_offset"] = footer.second;
+    const auto encryption_context = encryption_context_from_metadata(metadata, password);
+    const auto files = metadata.value("manifest", halo::json::object()).value("files", halo::json::array());
+    std::uint64_t decoded_acc = 0;
+    const auto result = bio_query_archive(archive, metadata, files, encryption_context, args, std::nullopt, &decoded_acc);
+    if (as_json || args.value("info_only", false)) {
+        std::cout << result.dump(2) << "\n";
+        return;
+    }
+    for (const auto& hl : result.at("header_lines")) std::cout << hl.get<std::string>() << "\n";
+    for (const auto& row : result.at("rows")) std::cout << row.get<std::string>() << "\n";
+    const auto bt = result.value("blocks_total", 0ULL);
+    const auto bd = result.value("blocks_decoded", 0ULL);
+    const auto rt = result.value("raw_bytes_total", 0ULL);
+    const auto rd = result.value("raw_bytes_decoded", 0ULL);
+    std::cerr << "# halo bio-query: path=" << result.value("path", std::string())
+              << " matched=" << result.value("matched", 0ULL)
+              << " returned=" << result.value("returned", 0ULL)
+              << " blocks=" << bd << "/" << bt
+              << " decoded=" << rd << "/" << rt << " B\n";
+}
+
 void serve_mcp(const fs::path& archive, const std::string& password) {
     auto footer = halo::read_footer_metadata(archive);
     auto metadata = metadata_with_manifest_files(archive, std::move(footer.first));
@@ -6675,6 +6993,11 @@ void serve_mcp(const fs::path& archive, const std::string& password) {
         return report;
     };
     backend.codec_name = codec_name;
+    if (archive_has_bio_queryable_files(metadata, files)) {
+        backend.bio_query = [&](const halo::json& args, std::optional<std::uint64_t> remaining) {
+            return bio_query_archive(archive, metadata, files, encryption_context, args, remaining, &bytes_decoded);
+        };
+    }
 #ifdef HALO_HAS_DET_CODEC
     std::unique_ptr<HsemRuntime> hsem;
     if (HsemRuntime::present(metadata)) {
@@ -7168,6 +7491,7 @@ std::string short_codec_badge(int codec, const std::string& cname, bool is_delta
     if (codec == kCodecBioFastq) return "HFQ1";
     if (codec == kCodecBioFastqPair) return "HFQ1-PE Δ";
     if (codec == kCodecBioVcf) return "HVC1";
+    if (codec == kCodecBioBedGff) return "HBG1";
     if (codec == kCodecDeltaZstd) return "Δ-zstd";
     if (is_delta) return cname + " Δ";
     return cname;
@@ -7990,7 +8314,7 @@ void append_archive(
                     {"codec", part.codec},
                     {"codec_name", codec_name(part.codec)},
                     {"fidelity", "L4"},
-                    {"modality", (part.codec == kCodecBioFastq || part.codec == kCodecBioVcf) ? "genomics" : (is_w ? "weight" : "binary")},
+                    {"modality", (part.codec == kCodecBioFastq || part.codec == kCodecBioVcf || part.codec == kCodecBioBedGff) ? "genomics" : (is_w ? "weight" : "binary")},
                     {"encrypted", encryption_context.enabled},
                     {"encryption", part.chunk_encryption},
                     {"payload_sha256", part.payload_sha256},
@@ -8016,7 +8340,7 @@ void append_archive(
         const bool is_image = !pe.ladder.is_null();
         const bool is_w = (first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight ||
                            first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta);
-        const halo::json modality = is_image ? halo::json("image") : ((first_codec == kCodecBioFastq || first_codec == kCodecBioVcf) ? halo::json("genomics") : (is_w ? halo::json("weight") : halo::json("binary")));
+        const halo::json modality = is_image ? halo::json("image") : ((first_codec == kCodecBioFastq || first_codec == kCodecBioVcf || first_codec == kCodecBioBedGff) ? halo::json("genomics") : (is_w ? halo::json("weight") : halo::json("binary")));
         files.push_back(file_record(pe.entry, entry_raw_size(pe), pe.hash, chunk_refs, "native-" + codec_name(first_codec), modality, pe.ladder));
     }
 
@@ -8632,6 +8956,52 @@ int main(int argc, char** argv) {
                 }
             }
             grep_cli(archive, pattern, limit, compact_json);
+        } else if (mode == "bio-query") {
+            if (argc < 3) {
+                usage();
+                return 2;
+            }
+            const fs::path archive = argv[2];
+            halo::json qargs = halo::json::object();
+            bool as_json = false;
+            std::string password;
+            for (int i = 3; i < argc; ++i) {
+                const std::string arg = argv[i];
+                if (arg == "--path" && i + 1 < argc) {
+                    qargs["path"] = argv[++i];
+                } else if (arg == "--region" && i + 1 < argc) {
+                    qargs["region"] = argv[++i];
+                } else if (arg == "--rsid" && i + 1 < argc) {
+                    qargs["rsid"] = argv[++i];
+                } else if (arg == "--feature" && i + 1 < argc) {
+                    qargs["feature"] = argv[++i];
+                } else if (arg == "--samples" && i + 1 < argc) {
+                    halo::json sarr = halo::json::array();
+                    std::string s = argv[++i];
+                    std::size_t p = 0;
+                    while (p <= s.size()) {
+                        const std::size_t c = s.find(',', p);
+                        const std::string tok = (c == std::string::npos) ? s.substr(p) : s.substr(p, c - p);
+                        if (!tok.empty()) sarr.push_back(tok);
+                        if (c == std::string::npos) break;
+                        p = c + 1u;
+                    }
+                    qargs["samples"] = std::move(sarr);
+                } else if (arg == "--limit" && i + 1 < argc) {
+                    qargs["limit"] = std::stoll(argv[++i]);
+                } else if (arg == "--header" || arg == "--include-header") {
+                    qargs["include_header"] = true;
+                } else if (arg == "--info" || arg == "--info-only") {
+                    qargs["info_only"] = true;
+                } else if (arg == "--json") {
+                    as_json = true;
+                } else if (arg == "--password" && i + 1 < argc) {
+                    password = argv[++i];
+                } else {
+                    throw std::runtime_error("unknown bio-query option: " + arg);
+                }
+            }
+            bio_query_cli(archive, qargs, as_json, password);
         } else if (mode == "index") {
             if (argc < 4) {
                 usage();

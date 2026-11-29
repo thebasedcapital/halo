@@ -32,6 +32,7 @@ using View = std::span<const std::uint8_t>;
 constexpr std::uint8_t kModeVcf = 0;
 constexpr std::uint8_t kModeVcfGzip = 1;
 constexpr std::uint8_t kModeVcfMultiBlock = 2;
+constexpr std::uint8_t kModeVcfIndexedMultiBlock = 3;
 
 constexpr std::uint64_t kMaxRawBytes = 512ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMaxStreamRawBytes = 4ULL * 1024ULL * 1024ULL * 1024ULL;
@@ -39,8 +40,11 @@ constexpr std::uint64_t kMaxVariants = 32ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMaxSamples = 1048576ULL;
 constexpr std::size_t kMaxGzipMembers = 262144U;
 constexpr std::size_t kMaxGzipRecipesBytes = 128ULL * 1024ULL * 1024ULL;
-constexpr std::size_t kMultiBlockTargetBytes = 64ULL * 1024ULL * 1024ULL;
+[[maybe_unused]] constexpr std::size_t kMultiBlockTargetBytes = 64ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kIndexedBlockTargetBytes = 8ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kIndexedMinRawBytes = 16ULL * 1024ULL;
 constexpr std::size_t kMaxMultiBlocks = 4096U;
+constexpr std::size_t kMaxChroms = 1048576U;
 constexpr std::size_t kZstdFastThreshold = 16U * 1024U;
 
 [[noreturn]] void fail(const char* msg) {
@@ -1747,7 +1751,7 @@ std::vector<std::pair<std::size_t, std::size_t>> plan_plain_vcf_spans(
     return spans;
 }
 
-Bytes encode_vcf_multiblock(View data, std::size_t target_chunk_bytes, EncodeStats* stats) {
+[[maybe_unused]] Bytes encode_vcf_multiblock(View data, std::size_t target_chunk_bytes, EncodeStats* stats) {
     need(!data.empty() && data.size() <= kMaxStreamRawBytes, "VCF multiblock size out of bounds");
     const auto spans = plan_plain_vcf_spans(data, target_chunk_bytes);
     need(!spans.empty() && spans.size() <= kMaxMultiBlocks, "cannot plan VCF blocks");
@@ -1872,6 +1876,464 @@ Bytes decode_vcf_multiblock_body(Reader& r) {
     return out;
 }
 
+// --- Mode 3: Self-Indexed Genomic Interval Multi-Block HVC1 -----------------
+
+struct LocalBlockRange {
+    std::uint32_t chrom_id = 0;
+    std::uint64_t pos_min = 0;
+    std::uint64_t pos_max = 0;
+};
+
+struct LocalBlockMeta {
+    std::uint64_t variant_count = 0;
+    std::vector<LocalBlockRange> ranges;
+};
+
+bool parse_u64_sv(std::string_view s, std::uint64_t& out) noexcept {
+    if (s.empty()) return false;
+    std::uint64_t v = 0;
+    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (ec != std::errc{} || ptr != s.data() + s.size()) return false;
+    out = v;
+    return true;
+}
+
+std::string_view strip_eol_sv(std::string_view s) noexcept {
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.remove_suffix(1U);
+    return s;
+}
+
+bool chrom_matches(std::string_view a, std::string_view b) noexcept {
+    if (a == b) return true;
+    auto strip_chr = [](std::string_view s) noexcept {
+        if (s.size() > 3U && (s[0] == 'c' || s[0] == 'C') &&
+            (s[1] == 'h' || s[1] == 'H') && (s[2] == 'r' || s[2] == 'R')) {
+            return s.substr(3U);
+        }
+        return s;
+    };
+    return strip_chr(a) == strip_chr(b);
+}
+
+bool rsid_matches(std::string_view id_col, std::string_view want) noexcept {
+    if (want.empty()) return true;
+    if (id_col == want) return true;
+    std::size_t pos = 0;
+    while (pos < id_col.size()) {
+        const std::size_t semi = id_col.find(';', pos);
+        const std::string_view tok = (semi == std::string_view::npos)
+            ? id_col.substr(pos)
+            : id_col.substr(pos, semi - pos);
+        if (tok == want) return true;
+        if (semi == std::string_view::npos) break;
+        pos = semi + 1U;
+    }
+    return false;
+}
+
+LocalBlockMeta scan_block_index_meta(
+    View slice,
+    std::unordered_map<std::string, std::uint32_t>& chrom_map,
+    std::vector<std::string>& chroms,
+    std::vector<std::string>* samples_out
+) {
+    LocalBlockMeta meta{};
+    std::unordered_map<std::uint32_t, std::size_t> local_idx;
+    std::size_t pos = 0;
+    while (pos < slice.size()) {
+        LineSpan line{};
+        if (!next_line(slice, pos, line)) break;
+        if (line.len == 0U) continue;
+        const std::string_view sv(
+            reinterpret_cast<const char*>(slice.data() + line.off),
+            line.len);
+        if (sv[0] == '#') {
+            if (samples_out && samples_out->empty() &&
+                sv.size() >= 6U && sv.substr(0U, 6U) == "#CHROM") {
+                std::size_t col = 0;
+                std::size_t cur = 0;
+                while (cur <= sv.size()) {
+                    const std::size_t tab = sv.find('\t', cur);
+                    const std::string_view fld = (tab == std::string_view::npos)
+                        ? sv.substr(cur)
+                        : sv.substr(cur, tab - cur);
+                    if (col >= 9U) samples_out->emplace_back(fld);
+                    ++col;
+                    if (tab == std::string_view::npos) break;
+                    cur = tab + 1U;
+                }
+            }
+            continue;
+        }
+        const std::size_t t1 = sv.find('\t');
+        if (t1 == std::string_view::npos || t1 == 0U) continue;
+        const std::size_t t2 = sv.find('\t', t1 + 1U);
+        if (t2 == std::string_view::npos) continue;
+        const std::string_view chrom_sv = sv.substr(0U, t1);
+        const std::string_view pos_sv = sv.substr(t1 + 1U, t2 - (t1 + 1U));
+        std::uint64_t gpos = 0;
+        if (!parse_u64_sv(pos_sv, gpos)) continue;
+
+        std::uint32_t cid = 0;
+        const std::string chrom_key(chrom_sv);
+        const auto it = chrom_map.find(chrom_key);
+        if (it == chrom_map.end()) {
+            need(chroms.size() < kMaxChroms, "too many distinct chromosomes in VCF");
+            cid = static_cast<std::uint32_t>(chroms.size());
+            chrom_map.emplace(chrom_key, cid);
+            chroms.push_back(chrom_key);
+        } else {
+            cid = it->second;
+        }
+        const auto lit = local_idx.find(cid);
+        if (lit == local_idx.end()) {
+            local_idx.emplace(cid, meta.ranges.size());
+            meta.ranges.push_back({cid, gpos, gpos});
+        } else {
+            auto& r = meta.ranges[lit->second];
+            if (gpos < r.pos_min) r.pos_min = gpos;
+            if (gpos > r.pos_max) r.pos_max = gpos;
+        }
+        ++meta.variant_count;
+    }
+    return meta;
+}
+
+Bytes encode_vcf_indexed_multiblock(View data, std::size_t target_chunk_bytes, EncodeStats* stats) {
+    need(!data.empty() && data.size() <= kMaxStreamRawBytes, "VCF indexed multiblock size out of bounds");
+    const auto spans = plan_plain_vcf_spans(data, target_chunk_bytes);
+    need(!spans.empty() && spans.size() <= kMaxMultiBlocks, "cannot plan indexed VCF blocks");
+
+    const std::size_t nb = spans.size();
+    std::unordered_map<std::string, std::uint32_t> chrom_map;
+    std::vector<std::string> chroms;
+    std::vector<std::string> samples;
+    std::vector<LocalBlockMeta> metas(nb);
+    for (std::size_t i = 0; i < nb; ++i) {
+        metas[i] = scan_block_index_meta(
+            data.subspan(spans[i].first, spans[i].second),
+            chrom_map,
+            chroms,
+            i == 0U ? &samples : nullptr);
+    }
+
+    std::vector<Bytes> encoded(nb);
+    std::vector<EncodeStats> bstats(nb);
+    std::vector<std::exception_ptr> errs(nb, nullptr);
+
+    const std::size_t hw = std::max<std::size_t>(1U, std::thread::hardware_concurrency());
+    const std::size_t nthreads = std::min<std::size_t>({nb, hw, 32U});
+    if (nthreads <= 1U) {
+        for (std::size_t i = 0; i < nb; ++i) {
+            encoded[i] = encode_vcf_block(data.subspan(spans[i].first, spans[i].second), stats ? &bstats[i] : nullptr);
+        }
+    } else {
+        std::vector<std::thread> pool;
+        pool.reserve(nthreads);
+        for (std::size_t t = 0; t < nthreads; ++t) {
+            pool.emplace_back([&, t]() {
+                for (std::size_t i = t; i < nb; i += nthreads) {
+                    try {
+                        encoded[i] = encode_vcf_block(data.subspan(spans[i].first, spans[i].second), stats ? &bstats[i] : nullptr);
+                    } catch (...) {
+                        errs[i] = std::current_exception();
+                    }
+                }
+            });
+        }
+        for (auto& th : pool) th.join();
+        for (std::size_t i = 0; i < nb; ++i) {
+            if (errs[i]) std::rethrow_exception(errs[i]);
+        }
+    }
+
+    Bytes samples_blob;
+    put_varint(samples_blob, samples.size());
+    for (const auto& s : samples) {
+        put_varint(samples_blob, s.size());
+        samples_blob.insert(samples_blob.end(), s.begin(), s.end());
+    }
+
+    Bytes out;
+    out.insert(out.end(), {'H', 'V', 'C', '1'});
+    put_u8(out, kModeVcfIndexedMultiBlock);
+    put_varint(out, data.size());
+    put_varint(out, nb);
+    put_varint(out, chroms.size());
+    for (const auto& c : chroms) {
+        put_varint(out, c.size());
+        out.insert(out.end(), c.begin(), c.end());
+    }
+    write_blob(out, samples_blob);
+    for (std::size_t i = 0; i < nb; ++i) {
+        put_varint(out, spans[i].second);
+        put_varint(out, encoded[i].size());
+        put_varint(out, metas[i].variant_count);
+        put_varint(out, metas[i].ranges.size());
+        for (const auto& rg : metas[i].ranges) {
+            put_varint(out, rg.chrom_id);
+            put_varint(out, rg.pos_min);
+            put_varint(out, rg.pos_max - rg.pos_min);
+        }
+    }
+    for (std::size_t i = 0; i < nb; ++i) {
+        out.insert(out.end(), encoded[i].begin(), encoded[i].end());
+    }
+
+    if (stats) {
+        *stats = {};
+        stats->mode = kModeVcfIndexedMultiBlock;
+        stats->raw_bytes = data.size();
+        stats->total_encoded_bytes = out.size();
+        for (const auto& bs : bstats) {
+            stats->num_variants += bs.num_variants;
+            stats->num_samples = std::max(stats->num_samples, bs.num_samples);
+            stats->header_bytes += bs.header_bytes;
+            stats->fixed_col_bytes += bs.fixed_col_bytes;
+            stats->gt_pbwt_bytes += bs.gt_pbwt_bytes;
+            stats->gt_exc_bytes += bs.gt_exc_bytes;
+            stats->extra_fmt_bytes += bs.extra_fmt_bytes;
+            stats->used_pbwt = stats->used_pbwt || bs.used_pbwt;
+            stats->pbwt_haploid = stats->pbwt_haploid || bs.pbwt_haploid;
+        }
+    }
+    return out;
+}
+
+VcfIndexSummary parse_indexed_directory(Reader& r, std::size_t base_offset, bool is_gzip_wrapped, std::uint64_t comp_bytes) {
+    VcfIndexSummary summary{};
+    summary.indexed = true;
+    summary.is_gzip_wrapped = is_gzip_wrapped;
+    summary.compressed_bytes = comp_bytes;
+    summary.raw_bytes = r.varint(kMaxStreamRawBytes);
+    const std::size_t nb = static_cast<std::size_t>(r.varint(kMaxMultiBlocks));
+    need(summary.raw_bytes >= 1U && nb >= 1U, "invalid indexed VCF header");
+    summary.num_blocks = nb;
+
+    const std::size_t nchroms = static_cast<std::size_t>(r.varint(kMaxChroms));
+    std::vector<std::string> chroms;
+    chroms.reserve(nchroms);
+    for (std::size_t i = 0; i < nchroms; ++i) {
+        const std::size_t clen = static_cast<std::size_t>(r.varint(4096U));
+        const View cv = r.take(clen);
+        chroms.emplace_back(reinterpret_cast<const char*>(cv.data()), cv.size());
+    }
+
+    const Bytes sblob = read_blob(r, 64ULL * 1024ULL * 1024ULL);
+    Reader sr{sblob, 0U};
+    const std::size_t nsamp = static_cast<std::size_t>(sr.varint(kMaxSamples));
+    summary.samples.reserve(nsamp);
+    for (std::size_t i = 0; i < nsamp; ++i) {
+        const std::size_t slen = static_cast<std::size_t>(sr.varint(4096U));
+        const View sv = sr.take(slen);
+        summary.samples.emplace_back(reinterpret_cast<const char*>(sv.data()), sv.size());
+    }
+    sr.finish();
+
+    summary.blocks.resize(nb);
+    std::unordered_map<std::string, std::size_t> merged_idx;
+    std::uint64_t raw_acc = 0;
+    std::uint64_t payload_sum = 0;
+    for (std::size_t i = 0; i < nb; ++i) {
+        auto& bm = summary.blocks[i];
+        bm.raw_offset = raw_acc;
+        bm.raw_size = r.varint(kMaxRawBytes);
+        bm.payload_size = r.varint(kMaxRawBytes);
+        bm.variant_count = r.varint(kMaxVariants);
+        need(bm.raw_size >= 1U && bm.raw_size <= summary.raw_bytes - raw_acc, "indexed VCF raw overflow");
+        need(bm.payload_size >= 5U && bm.payload_size <= r.data.size() - payload_sum, "indexed VCF payload overflow");
+        const std::size_t nr = static_cast<std::size_t>(r.varint(kMaxChroms));
+        bm.ranges.reserve(nr);
+        for (std::size_t k = 0; k < nr; ++k) {
+            const std::size_t cid = static_cast<std::size_t>(r.varint(nchroms));
+            need(cid < nchroms, "indexed VCF chrom id out of range");
+            const std::uint64_t pmin = r.varint();
+            const std::uint64_t span = r.varint();
+            need(span <= std::numeric_limits<std::uint64_t>::max() - pmin, "indexed VCF pos overflow");
+            const std::uint64_t pmax = pmin + span;
+            bm.ranges.push_back({chroms[cid], pmin, pmax});
+            const auto mit = merged_idx.find(chroms[cid]);
+            if (mit == merged_idx.end()) {
+                merged_idx.emplace(chroms[cid], summary.chrom_ranges.size());
+                summary.chrom_ranges.push_back({chroms[cid], pmin, pmax});
+            } else {
+                auto& mr = summary.chrom_ranges[mit->second];
+                if (pmin < mr.pos_min) mr.pos_min = pmin;
+                if (pmax > mr.pos_max) mr.pos_max = pmax;
+            }
+        }
+        raw_acc += bm.raw_size;
+        payload_sum += bm.payload_size;
+        summary.total_variants += bm.variant_count;
+    }
+    need(raw_acc == summary.raw_bytes, "indexed VCF raw sum mismatch");
+    need(r.pos <= r.data.size() && payload_sum == r.data.size() - r.pos, "indexed VCF payload table size mismatch");
+
+    std::uint64_t cur_poff = static_cast<std::uint64_t>(base_offset + r.pos);
+    for (std::size_t i = 0; i < nb; ++i) {
+        summary.blocks[i].payload_offset = cur_poff;
+        cur_poff += summary.blocks[i].payload_size;
+    }
+    return summary;
+}
+
+Bytes decode_vcf_indexed_multiblock_body(Reader& r) {
+    const VcfIndexSummary dir = parse_indexed_directory(r, 0U, false, r.data.size());
+    const std::size_t nb = dir.blocks.size();
+    std::vector<View> payloads(nb);
+    for (std::size_t i = 0; i < nb; ++i) {
+        const View pl = r.take(static_cast<std::size_t>(dir.blocks[i].payload_size));
+        need(pl.size() >= 5U && std::memcmp(pl.data(), "HVC1", 4U) == 0 && pl[4] == kModeVcf,
+             "invalid indexed leaf VCF sub-block");
+        payloads[i] = pl;
+    }
+
+    Bytes out(static_cast<std::size_t>(dir.raw_bytes));
+    std::vector<std::exception_ptr> errs(nb, nullptr);
+    const std::size_t hw = std::max<std::size_t>(1U, std::thread::hardware_concurrency());
+    const std::size_t nthreads = std::min<std::size_t>({nb, hw, 32U});
+    if (nthreads <= 1U) {
+        for (std::size_t i = 0; i < nb; ++i) {
+            const Bytes dec = decode_payload(payloads[i]);
+            need(dec.size() == dir.blocks[i].raw_size, "indexed VCF sub-block size mismatch");
+            std::memcpy(out.data() + dir.blocks[i].raw_offset, dec.data(), dec.size());
+        }
+    } else {
+        std::vector<std::thread> pool;
+        pool.reserve(nthreads);
+        for (std::size_t t = 0; t < nthreads; ++t) {
+            pool.emplace_back([&, t]() {
+                for (std::size_t i = t; i < nb; i += nthreads) {
+                    try {
+                        const Bytes dec = decode_payload(payloads[i]);
+                        need(dec.size() == dir.blocks[i].raw_size, "indexed VCF sub-block size mismatch");
+                        std::memcpy(out.data() + dir.blocks[i].raw_offset, dec.data(), dec.size());
+                    } catch (...) {
+                        errs[i] = std::current_exception();
+                    }
+                }
+            });
+        }
+        for (auto& th : pool) th.join();
+        for (std::size_t i = 0; i < nb; ++i) {
+            if (errs[i]) std::rethrow_exception(errs[i]);
+        }
+    }
+    return out;
+}
+
+// Skip gzip replay metadata in Mode 1 and locate the inner HVC1 slice without inflating.
+View unwrap_gzip_inner_hvc1_no_decode(View payload) {
+    Reader r{payload, 5U};
+    (void)r.varint(kMaxStreamRawBytes);  // orig_gz_size
+    (void)r.varint(kMaxStreamRawBytes);  // inflated_total
+    (void)r.varint(kMaxGzipMembers);     // num_members
+    const std::uint8_t blob_tag = r.u8();
+    need(blob_tag <= 2U, "invalid gzip meta blob tag");
+    const std::size_t meta_raw_len = static_cast<std::size_t>(r.varint(kMaxGzipRecipesBytes + kMaxStreamRawBytes));
+    if (meta_raw_len > 0U) {
+        const std::size_t skip_len = (blob_tag == 0U)
+            ? meta_raw_len
+            : static_cast<std::size_t>(r.varint(kMaxGzipRecipesBytes + kMaxStreamRawBytes));
+        (void)r.take(skip_len);
+    }
+    const std::size_t inner_len = static_cast<std::size_t>(r.varint(kMaxStreamRawBytes));
+    const View inner = r.take(inner_len);
+    r.finish();
+    need(inner.size() >= 5U && std::memcmp(inner.data(), "HVC1", 4U) == 0, "invalid inner HVC1");
+    return inner;
+}
+
+std::string project_vcf_line_samples(
+    std::string_view line,
+    const std::vector<std::size_t>& sample_indices
+) {
+    if (sample_indices.empty()) return std::string(line);
+    std::vector<std::string_view> cols;
+    std::size_t cur = 0;
+    while (cur <= line.size()) {
+        const std::size_t tab = line.find('\t', cur);
+        cols.push_back(tab == std::string_view::npos ? line.substr(cur) : line.substr(cur, tab - cur));
+        if (tab == std::string_view::npos) break;
+        cur = tab + 1U;
+    }
+    if (cols.size() <= 9U) return std::string(line);
+    std::string out;
+    for (std::size_t c = 0; c < 9U; ++c) {
+        if (c > 0U) out.push_back('\t');
+        out.append(cols[c]);
+    }
+    for (const std::size_t si : sample_indices) {
+        out.push_back('\t');
+        if (9U + si < cols.size()) out.append(cols[9U + si]);
+        else out.push_back('.');
+    }
+    return out;
+}
+
+bool block_overlaps_query(const VcfBlockMeta& bm, const VcfQuery& q) noexcept {
+    if (q.chrom.empty() && q.pos_start == 0U && q.pos_end == 0U) return true;
+    for (const auto& rg : bm.ranges) {
+        if (!q.chrom.empty() && !chrom_matches(rg.chrom, q.chrom)) continue;
+        if (q.pos_start != 0U && rg.pos_max < q.pos_start) continue;
+        if (q.pos_end != 0U && rg.pos_min > q.pos_end) continue;
+        return true;
+    }
+    return false;
+}
+
+void filter_decoded_vcf_block(
+    View raw,
+    const VcfQuery& q,
+    const std::vector<std::size_t>& sample_indices,
+    std::size_t max_rows,
+    VcfQueryResult& res
+) {
+    std::size_t pos = 0;
+    while (pos < raw.size()) {
+        LineSpan line{};
+        if (!next_line(raw, pos, line)) break;
+        if (line.len == 0U) continue;
+        const std::string_view sv = strip_eol_sv(std::string_view(
+            reinterpret_cast<const char*>(raw.data() + line.off), line.len));
+        if (sv.empty()) continue;
+        if (sv[0] == '#') {
+            if (q.include_header) {
+                if (!sample_indices.empty() && sv.size() >= 6U && sv.substr(0U, 6U) == "#CHROM") {
+                    res.header_lines.push_back(project_vcf_line_samples(sv, sample_indices));
+                } else {
+                    res.header_lines.emplace_back(sv);
+                }
+            }
+            continue;
+        }
+        const std::size_t t1 = sv.find('\t');
+        if (t1 == std::string_view::npos) continue;
+        const std::size_t t2 = sv.find('\t', t1 + 1U);
+        if (t2 == std::string_view::npos) continue;
+        const std::size_t t3 = sv.find('\t', t2 + 1U);
+        const std::string_view chrom_sv = sv.substr(0U, t1);
+        const std::string_view pos_sv = sv.substr(t1 + 1U, t2 - (t1 + 1U));
+        const std::string_view id_sv = (t3 == std::string_view::npos)
+            ? sv.substr(t2 + 1U)
+            : sv.substr(t2 + 1U, t3 - (t2 + 1U));
+
+        if (!q.chrom.empty() && !chrom_matches(chrom_sv, q.chrom)) continue;
+        std::uint64_t gpos = 0;
+        if (!parse_u64_sv(pos_sv, gpos)) continue;
+        if (q.pos_start != 0U && gpos < q.pos_start) continue;
+        if (q.pos_end != 0U && gpos > q.pos_end) continue;
+        if (!q.rsid.empty() && !rsid_matches(id_sv, q.rsid)) continue;
+
+        ++res.variants_matched;
+        if (res.matched_lines.size() < max_rows) {
+            res.matched_lines.push_back(project_vcf_line_samples(sv, sample_indices));
+        } else {
+            res.truncated = true;
+        }
+    }
+}
+
 // --- Mode 1: Byte-Exact .vcf.gz / BGZF Replay -------------------------------
 
 Bytes encode_vcf_gzip(View raw, EncodeStats* stats) {
@@ -1915,8 +2377,8 @@ Bytes encode_vcf_gzip(View raw, EncodeStats* stats) {
     need(sniff_vcf_prefix(inflated_all), "inflated gzip stream is not VCF");
 
     EncodeStats inner_stats{};
-    Bytes inner_hvc1 = (inflated_all.size() > kMultiBlockTargetBytes)
-        ? encode_vcf_multiblock(inflated_all, kMultiBlockTargetBytes, &inner_stats)
+    Bytes inner_hvc1 = (inflated_all.size() >= kIndexedMinRawBytes)
+        ? encode_vcf_indexed_multiblock(inflated_all, kIndexedBlockTargetBytes, &inner_stats)
         : encode_vcf_block(inflated_all, &inner_stats);
 
     Bytes meta;
@@ -1971,7 +2433,9 @@ Bytes decode_vcf_gzip_body(Reader& r) {
     const View inner_payload = r.take(inner_len);
 
     need(inner_payload.size() >= 5U && std::memcmp(inner_payload.data(), "HVC1", 4U) == 0, "invalid inner HVC1");
-    need(inner_payload[4] == kModeVcf || inner_payload[4] == kModeVcfMultiBlock, "nested gzip HVC1 forbidden");
+    need(inner_payload[4] == kModeVcf || inner_payload[4] == kModeVcfMultiBlock ||
+             inner_payload[4] == kModeVcfIndexedMultiBlock,
+         "nested gzip HVC1 forbidden");
     const Bytes inflated = decode_payload(inner_payload);
     need(inflated.size() == inflated_total, "gzip VCF inflated size mismatch");
 
@@ -2066,8 +2530,8 @@ Bytes encode_payload_with_stats(View data, EncodeStats* stats) {
     if (data.size() >= 18U && data[0] == 0x1FU && data[1] == 0x8BU && data[2] == 0x08U) {
         return encode_vcf_gzip(data, stats);
     }
-    if (data.size() > kMaxRawBytes) {
-        return encode_vcf_multiblock(data, kMultiBlockTargetBytes, stats);
+    if (data.size() >= kIndexedMinRawBytes) {
+        return encode_vcf_indexed_multiblock(data, kIndexedBlockTargetBytes, stats);
     }
     return encode_vcf_block(data, stats);
 }
@@ -2087,11 +2551,176 @@ Bytes decode_payload(View payload) {
         out = decode_vcf_gzip_body(r);
     } else if (mode == kModeVcfMultiBlock) {
         out = decode_vcf_multiblock_body(r);
+    } else if (mode == kModeVcfIndexedMultiBlock) {
+        out = decode_vcf_indexed_multiblock_body(r);
     } else {
         fail("unknown HVC1 mode");
     }
     r.finish();
     return out;
+}
+
+bool parse_region(
+    std::string_view spec,
+    std::string& chrom,
+    std::uint64_t& start,
+    std::uint64_t& end
+) {
+    chrom.clear();
+    start = 0;
+    end = 0;
+    while (!spec.empty() && (spec.front() == ' ' || spec.front() == '\t')) spec.remove_prefix(1U);
+    while (!spec.empty() && (spec.back() == ' ' || spec.back() == '\t')) spec.remove_suffix(1U);
+    if (spec.empty()) return false;
+
+    const std::size_t colon = spec.find(':');
+    if (colon == std::string_view::npos) {
+        chrom.assign(spec);
+        return !chrom.empty();
+    }
+    chrom.assign(spec.substr(0U, colon));
+    if (chrom.empty()) return false;
+    std::string_view rest = spec.substr(colon + 1U);
+    if (rest.empty()) return true;
+
+    auto clean_num = [](std::string_view s, std::uint64_t& val) -> bool {
+        std::string buf;
+        buf.reserve(s.size());
+        for (const char ch : s) {
+            if (ch == ',' || ch == '_') continue;
+            if (ch < '0' || ch > '9') return false;
+            buf.push_back(ch);
+        }
+        return parse_u64_sv(buf, val);
+    };
+
+    const std::size_t dash = rest.find('-');
+    if (dash == std::string_view::npos) {
+        if (!clean_num(rest, start)) return false;
+        end = start;
+        return true;
+    }
+    const std::string_view left = rest.substr(0U, dash);
+    const std::string_view right = rest.substr(dash + 1U);
+    if (!left.empty() && !clean_num(left, start)) return false;
+    if (!right.empty() && !clean_num(right, end)) return false;
+    if (start != 0U && end != 0U && end < start) return false;
+    return true;
+}
+
+VcfIndexSummary inspect_vcf_index(View payload) {
+    need(payload.size() >= 5U && std::memcmp(payload.data(), "HVC1", 4U) == 0, "invalid HVC1 magic");
+    const std::uint8_t mode = payload[4];
+    View inner = payload;
+    bool is_gz = false;
+    if (mode == kModeVcfGzip) {
+        is_gz = true;
+        inner = unwrap_gzip_inner_hvc1_no_decode(payload);
+    }
+    const std::uint8_t imode = inner[4];
+    if (imode == kModeVcfIndexedMultiBlock) {
+        const std::size_t base_off = static_cast<std::size_t>(inner.data() - payload.data());
+        Reader r{inner, 5U};
+        return parse_indexed_directory(r, base_off, is_gz, payload.size());
+    }
+    VcfIndexSummary s{};
+    s.indexed = false;
+    s.is_gzip_wrapped = is_gz;
+    s.compressed_bytes = payload.size();
+    s.num_blocks = 1U;
+    return s;
+}
+
+VcfQueryResult query_vcf_payload(
+    View payload,
+    const VcfQuery& query,
+    const std::vector<std::string>& fallback_samples
+) {
+    need(payload.size() >= 5U && std::memcmp(payload.data(), "HVC1", 4U) == 0, "invalid HVC1 magic");
+    VcfQueryResult res{};
+    res.index = inspect_vcf_index(payload);
+    if (query.info_only) return res;
+
+    const std::size_t max_rows = (query.limit == 0U) ? 100000U : query.limit;
+    const auto& avail_samples = !res.index.samples.empty() ? res.index.samples : fallback_samples;
+    std::vector<std::size_t> sample_indices;
+    if (!query.samples.empty() && !avail_samples.empty()) {
+        std::unordered_map<std::string, std::size_t> smap;
+        smap.reserve(avail_samples.size() * 2U);
+        for (std::size_t i = 0; i < avail_samples.size(); ++i) smap.emplace(avail_samples[i], i);
+        for (const auto& want : query.samples) {
+            const auto it = smap.find(want);
+            if (it != smap.end()) sample_indices.push_back(it->second);
+        }
+    }
+
+    if (res.index.indexed) {
+        bool decoded_block0 = false;
+        for (std::size_t i = 0; i < res.index.blocks.size(); ++i) {
+            const auto& bm = res.index.blocks[i];
+            const bool need_hdr = (i == 0U && query.include_header);
+            const bool overlaps = block_overlaps_query(bm, query);
+            if (!overlaps && !need_hdr) continue;
+            if (!overlaps && need_hdr && decoded_block0) continue;
+
+            const View sub = payload.subspan(
+                static_cast<std::size_t>(bm.payload_offset),
+                static_cast<std::size_t>(bm.payload_size));
+            const Bytes dec = decode_payload(sub);
+            ++res.blocks_decoded;
+            res.raw_bytes_decoded += dec.size();
+            if (i == 0U) decoded_block0 = true;
+
+            if (overlaps) {
+                filter_decoded_vcf_block(dec, query, sample_indices, max_rows, res);
+            } else if (need_hdr) {
+                // Header-only extraction from block 0 when block 0 itself doesn't overlap region.
+                std::size_t pos = 0;
+                while (pos < dec.size()) {
+                    LineSpan line{};
+                    if (!next_line(dec, pos, line)) break;
+                    if (line.len == 0U) continue;
+                    const std::string_view sv = strip_eol_sv(std::string_view(
+                        reinterpret_cast<const char*>(dec.data() + line.off), line.len));
+                    if (sv.empty() || sv[0] != '#') break;
+                    if (!sample_indices.empty() && sv.size() >= 6U && sv.substr(0U, 6U) == "#CHROM") {
+                        res.header_lines.push_back(project_vcf_line_samples(sv, sample_indices));
+                    } else {
+                        res.header_lines.emplace_back(sv);
+                    }
+                }
+            }
+            if (res.truncated && (!query.include_header || decoded_block0)) break;
+        }
+        return res;
+    }
+
+    // Unindexed legacy/tiny HVC1 leaf: decode the single inner payload directly.
+    View target = payload;
+    if (payload[4] == kModeVcfGzip) {
+        target = unwrap_gzip_inner_hvc1_no_decode(payload);
+    }
+    const Bytes dec = decode_payload(target);
+    res.blocks_decoded = 1U;
+    res.raw_bytes_decoded = dec.size();
+    res.index.raw_bytes = dec.size();
+    if (!query.samples.empty() && sample_indices.empty()) {
+        // Parse #CHROM samples on the fly for small unindexed blocks.
+        std::unordered_map<std::string, std::uint32_t> cm;
+        std::vector<std::string> cl;
+        std::vector<std::string> sm;
+        (void)scan_block_index_meta(dec, cm, cl, &sm);
+        res.index.samples = sm;
+        const auto& eff = !sm.empty() ? sm : fallback_samples;
+        std::unordered_map<std::string, std::size_t> smap;
+        for (std::size_t i = 0; i < eff.size(); ++i) smap.emplace(eff[i], i);
+        for (const auto& want : query.samples) {
+            const auto it = smap.find(want);
+            if (it != smap.end()) sample_indices.push_back(it->second);
+        }
+    }
+    filter_decoded_vcf_block(dec, query, sample_indices, max_rows, res);
+    return res;
 }
 
 }  // namespace halo::vcf

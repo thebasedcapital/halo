@@ -93,31 +93,41 @@ HALO (HGN2 + HGD2)    ██████████████▋             
 
 ---
 
-### 3. Real DNA Sequencing & Genomics (`HFQ1`, `HFQ1-PE` Paired-End & `HVC1` Dual-PBWT VCF)
+### 3. Real DNA Sequencing & Genomics (`HFQ1`, `HFQ1-PE`, `HVC1` Dual-PBWT VCF & `HBG1` BED/GTF/GFF3)
 
-Lab pipelines drown in `.fastq.gz` and `.vcf.gz` archives because `gzip` treats read headers, DNA bases, Phred qualities, and multi-sample genotypes as generic text. HALO auto-routes sequencing runs through three zero-float native lanes — **streaming multi-chunk `HFQ1`** (with homopolymer-conditioned long-read quality coding for Oxford Nanopore), **cross-file paired-end `HFQ1-PE`** (inheriting `R1`'s locus permutation for `R2` with 0 permutation bytes!), and **Durbin Dual-PBWT `HVC1`** for multi-sample VCF/BGZF — while restoring **100% SHA-256 bit-identical** `.fastq`, `.fasta`, `.vcf`, `.fastq.gz`, or `.vcf.gz` files:
+Lab pipelines drown in `.fastq.gz`, `.vcf.gz`, `.gtf.gz`, and `.tbi` sidecar files because `gzip` treats read headers, DNA bases, Phred qualities, multi-sample genotypes, and exon annotations as generic text. HALO auto-routes sequencing runs through **four zero-float native lanes** — **streaming multi-chunk `HFQ1`** (with homopolymer-conditioned long-read quality coding for Oxford Nanopore), **cross-file paired-end `HFQ1-PE`** (works on both `.fastq` and `.fastq.gz`, inheriting `R1`'s locus permutation for `R2` with 0 permutation bytes), **self-indexed Durbin Dual-PBWT `HVC1`** for multi-sample VCF/BGZF, and **self-indexed columnar + per-key carryover `HBG1`** for `GFF3`/`GTF`/`BED`/`PAF` — while restoring **100% SHA-256 bit-identical** source files and answering **Tabix-free genomic region queries (`halo bio-query` & MCP `bio_query`)** directly from the compressed archive:
 
 ```text
-ERR18005721 Paired-End NovaSeq 6000 E. coli WGS (R1 + R2 = 297.36 MB, 403,815 read pairs)
-gzip -6                    ████████████████████████████████████████  44.76 MB  ( 6.64×)
-zstd -19                   ████████████████████████████▊             32.18 MB  ( 9.24×)
-xz -6                      ████████████████████████████▌             31.98 MB  ( 9.30×)
-HALO (HFQ1 + HFQ1-PE Δ)    ████████████████▋                         18.55 MB  (16.03× lossless; R2 = 17.20×)
-                                                                               2.41× smaller than gzip -6
+1000 Genomes Diploid chr22 (2,504 diploid human samples, 20,000 variants = 203.43 MB raw)
+gzip -6                    ████████████████████████████████████████   3.24 MB  ( 62.71×,  2.11 s)
+zstd -19                   █████████████████                          1.38 MB  (147.69×,  9.05 s)
+xz -6                      █████████████████                          1.37 MB  (147.99×,  2.25 s)
+HALO (HVC1 Dual-PBWT)      ██████████                                 0.80 MB  (253.30×,  0.76 s pack / 1.02 GB/s unpack)
+                                                                                4.04× smaller than gzip -6 + 29.6 ms region query
+
+GENCODE v47 Full Human Genome Annotation GTF (2,225,578 intervals = 1,050.85 MB raw)
+gzip -6                    ████████████████████████████████████████  36.23 MB  ( 29.01×)
+xz -6                      ██████████████████████████▎               23.75 MB  ( 44.25×)
+zstd -19                   ██████████████████████████                23.61 MB  ( 44.51×, 214.3 s)
+HALO (HBG1 Carryover)      █████████████████▎                        15.71 MB  ( 66.89×,  1.19 GB/s unpack + 29.0 ms region query)
+                                                                                2.31× smaller than gzip -6, 1.50× smaller than zstd -19
 ```
 
-| Public ENA / 1000 Genomes Dataset | Raw Size | `gzip -6` | `zstd -19` | `xz -6` | **HALO** | Ratio vs Raw | Pack / Verify |
+| Public ENA / 1000 Genomes / GENCODE Dataset | Raw Size | `gzip -6` | `zstd -19` | `xz -6` | **HALO** | Ratio / Head-to-Head | Pack / Unpack or Query |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `ERR10000012` Paired-End `R1+R2` *(NovaSeq SARS-CoV-2)* | 62.71 MB | 6.12 MB | 4.79 MB | 4.70 MB | **2.60 MB** (`HFQ1-PE`) | **24.10×** (`R2`: **26.69×**) | `43.9 / 110.0 MB/s` |
-| `ERR18005721` Paired-End `R1+R2` *(NovaSeq E. coli WGS)* | 297.36 MB | 44.76 MB | 32.18 MB | 31.98 MB | **18.55 MB** (`HFQ1-PE`) | **16.03×** (`R2`: **17.20×**) | `32.6 / 76.8 MB/s` |
+| `1000G chr22` Diploid VCF *(2,504 samples, 20k variants)* | 203.43 MB | 3.24 MB | 1.38 MB | 1.37 MB | **0.80 MB** (`HVC1`) | **253.30×** (`1.71×` vs `xz`) | `269 / 1,017 MB/s`; query `29.6 ms` |
+| `1000G ALL.chrY` Haploid VCF *(1,233 samples, 62k variants)* | 171.36 MB | 5.24 MB | 3.41 MB | 3.29 MB | **2.93 MB** (`HVC1`) | **58.57×** (`−11.1%` vs `xz`) | `21.6 / 871 MB/s`; query `36.2 ms` |
+| `GENCODE v47` Human GTF *(2.23M annotations, full genome)* | 1,050.85 MB | 36.23 MB | 23.61 MB | 23.75 MB | **15.71 MB** (`HBG1`) | **66.89×** (`1.50×` vs `zstd`) | `17.6 / 1,186 MB/s`; query `29.0 ms` |
+| `GENCODE v47` Human BED6 *(2.23M intervals)* | 154.77 MB | 13.53 MB | 9.14 MB | 8.69 MB | **6.15 MB** (`HBG1`) | **25.15×** (`1.41×` vs `xz`) | `9.0 / 632 MB/s`; query `68.6 ms` |
+| `ERR10000012` Paired-End `R1+R2` *(NovaSeq SARS-CoV-2)* | 62.71 MB | 6.12 MB | 4.79 MB | 4.70 MB | **2.60 MB** (`HFQ1-PE`) | **24.10×** (vs `SPRING -l` 2.75 MB) | `43.9 / 110.0 MB/s` |
+| `ERR18005721` Paired-End `R1+R2` *(NovaSeq E. coli WGS)* | 297.36 MB | 44.76 MB | 32.18 MB | 31.98 MB | **18.55 MB** (`HFQ1-PE`) | **16.03×** (vs `SPRING -l` 28.16 MB) | `32.6 / 76.8 MB/s` |
 | `DRR018446_1.fastq` *(MiSeq E. coli, 40-bin Q, 238k reads)* | 79.12 MB | 28.66 MB | 21.49 MB | 21.06 MB | **14.61 MB** (`HFQ1`) | **5.42×** (`3.248 bpb`) | `33.8 / 103.5 MB/s` |
 | `ERR2025963.fastq` *(Oxford Nanopore MinION, reads ≤280 kb)* | 33.72 MB | 16.09 MB | 14.40 MB | 13.90 MB | **12.31 MB** (`HFQ1` HPC) | **2.74×** (`−11.4%` vs `xz -6`) | `20.9 / 66.0 MB/s` |
 | `ecoli_k12.fasta` *(E. coli K-12 reference)* | 4.72 MB | 1.44 MB | 1.47 MB | 1.28 MB | **1.14 MB** (`HFQ1`) | **4.14×** (`1.964 bpb`) | `64.6 / 172.0 MB/s` |
-| `1000G ALL.chrY` VCF *(1,233 samples, 62k variants incl. CNVs)* | 171.36 MB | 5.24 MB | 3.41 MB | 3.29 MB | **3.17 MB** (`HVC1` PBWT) | **54.10×** (`GT`: `318×`) | `28.2 / 102.2 MB/s` |
-| `ERR10000012_1.fastq.gz` *(byte-exact `.fastq.gz` replay)* | 3.04 MB `.gz` | 3.04 MB | 3.04 MB | 3.04 MB | **1.47 MB** (`HFQ1`) | **2.07× smaller than `.gz`** | 34 B recipe overhead |
-| `1000G ALL.chrY.vcf.gz` *(byte-exact BGZF `.vcf.gz` replay)* | 5.66 MB `.gz` | 5.66 MB | 5.66 MB | 5.66 MB | **3.20 MB** (`HVC1`) | **1.77× smaller than `.gz`** | 31 KB / 2,600+ BGZF blocks |
+| `ERR10000012_{1,2}.fastq.gz` *(paired-end `.fastq.gz` replay)* | 6.12 MB `.gz` | 6.12 MB | 6.12 MB | 6.12 MB | **2.60 MB** (`HFQ1-PE`) | **2.35× smaller than `.fastq.gz`** | `R2.gz`: `2.72×`; SHA-256 exact |
+| `1000G ALL.chrY.vcf.gz` *(byte-exact BGZF `.vcf.gz` replay)* | 5.66 MB `.gz` | 5.66 MB | 5.66 MB | 5.66 MB | **2.96 MB** (`HVC1`) | **1.91× smaller than `.vcf.gz`** | `64 µs` 0-decode idx; `34.8 ms` query |
 
-> **Zero-extraction DNA k-mer search & paired-end lineage:** Pack with `--substr-index` and query exact k-mers via `halo grep` or MCP `substring_search` with **0 bytes decoded** (e.g., 21-mer `AACAAACCAACCAACTTTCGA` on `ERR10000012_1.fastq` returned **1,021/1,021 exact hits** with `bytes_decoded == 0`). Inspect paired-end mate trees in ~3 ms with `halo lineage run.halo`.
+> **Tabix-free genomic querying & zero-decode k-mer search:** Every `HVC1` VCF/`.vcf.gz` and `HBG1` GTF/GFF3/BED archive embeds an 8 MiB genomic interval directory (`15–64 µs`, `0 B` decoded via `--info` / MCP `info_only=true`). Region queries (`halo bio-query` or MCP `bio_query`) decode **only overlapping blocks** (e.g. `1/126` blocks on 1.05 GB GENCODE v47 = **99.2% skipped**; `1/24` blocks on 203 MB `chr22` = **95.9% skipped**) with optional VCF sample projection (`--samples HG00096,HG00097`). For FASTQ/FASTA k-mer search, pack with `--substr-index` and query via `halo grep` or MCP `substring_search` with `bytes_decoded == 0`. *(Note: `SPRING` head-to-head uses lossless order-preserving `spring -c -l -t 8`; `spring`'s default non-`-l` reordering mode crashed with SIGSEGV under GCC 16.2.1.)*
 
 ---
 
@@ -220,18 +230,22 @@ halo pack ~/.ollama/models/blobs ollama-backup.halo
 halo lineage ollama-backup.halo
 ```
 
-#### 3. Compress & Search DNA / Genomics Data (FASTQ, Paired-End R1+R2, VCF & `.gz`)
+#### 3. Compress & Query DNA / Genomics Data (FASTQ, Paired-End R1+R2, VCF, BED/GTF & `.gz`)
 ```bash
-# Auto-detects FASTQ/FASTA, paired-end R1+R2 mate deltas (HFQ1-PE), PBWT VCF (HVC1), and .fastq.gz/.vcf.gz
+# Auto-detects FASTQ/FASTA, paired-end R1+R2 (.fastq & .fastq.gz), Dual-PBWT VCF (HVC1), and BED/GFF3/GTF/PAF (HBG1)
 halo pack ./sequencing-run run.halo --substr-index --parity on
 
 # Inspect paired-end mate trees & per-file savings in ~3 ms (0 B decoded)
 halo lineage run.halo
 
+# Tabix-free genomic interval query (with optional VCF sample projection — decodes only overlapping blocks!)
+halo bio-query run.halo --region chr22:16100000-16200000 --samples HG00096,HG00097 --limit 20
+halo bio-query run.halo --path gencode.gtf --region chr22:20000000-20100000 --feature gene
+
 # Search for an exact DNA k-mer without decompressing the sequencing archive
 halo grep run.halo "AACAAACCAACCAACTTTCGA"
 
-# Restore the original .fastq, .vcf, or byte-identical .fastq.gz/.vcf.gz (100% SHA-256 verified)
+# Restore the original .fastq, .vcf, .gtf/.bed, or byte-identical .fastq.gz/.vcf.gz (100% SHA-256 verified)
 halo unpack run.halo ./restored/
 ```
 
@@ -281,6 +295,7 @@ HALO is designed from day one to be operated by **your own AI coding or research
 | `read_file` | Read exact hash-verified text line windows (`#L<a>-L<b>`) or base64 slices | Single target unit only |
 | `search` | Ranked BM25/lexical search via `HIDX4` + BinaryFuse/ZOR filters | **No** (~0.8% bytes read) |
 | `substring_search` | Exact arbitrary substring count + `{path, offset}` via Move-r `HMVR1` | **No** |
+| `bio_query` | Tabix-free genomic interval, `rsID`, feature & VCF sample query (`HVC1`/`HBG1`) | **0 B** (`info_only`) / overlapping sub-blocks only |
 | `grep` | Line-level regex or literal search returning `{path, line, text}` | Matching text units |
 | `semantic_search` | Meaning-based passage retrieval via `HSEM` with `halo:///path#L<a>-L<b>` URIs | **No** (opt-in `verify`) |
 | `hybrid_search` | Deterministic Reciprocal Rank Fusion combining `HIDX4` lexical + `HSEM` semantic | **No** (opt-in `verify`) |
@@ -470,7 +485,7 @@ flowchart LR
 ## Cross-Hardware Determinism
 
 HALO enforces **0 `float`/`double` code tokens** across all codec and decode translation units:
-- **Bare-Metal Cross-Arch Parity (x86_64 GCC ↔ Apple M4 arm64 Apple Clang):** Verified **100% byte-for-byte SHA-256 identical `.halo` archives** across **9/9 workloads** — Safetensors (`HSN2`), DNA sequencing (`HFQ1` FASTQ/FASTA/`.fastq.gz` replay, paired-end `HFQ1-PE`, ONT MinION homopolymer-conditioned long reads, and `HVC1` Dual-PBWT `1000G chrY` `.vcf.gz` BGZF replay), context mixing (`HCM3`), and indexed archives (`HIDX4` + `HMVR1`), with **0 Apple Clang warnings** and **15/15 native + MCP test suites passing** on bare-metal Apple M4.
+- **Bare-Metal Cross-Arch Parity (x86_64 GCC ↔ Apple M4 arm64 Apple Clang):** Verified **100% byte-for-byte SHA-256 identical `.halo` archives** across **12/12 workloads** — Safetensors (`HSN2`), DNA sequencing (`HFQ1` FASTQ/FASTA/`.fastq.gz` replay, paired-end `HFQ1-PE` `.fastq` & `.fastq.gz`, ONT MinION homopolymer-conditioned long reads, self-indexed `HVC1` Dual-PBWT `1000G chrY` `.vcf.gz` BGZF replay, and self-indexed `HBG1` `GENCODE v47` GTF), context mixing (`HCM3`), and indexed archives (`HIDX4` + `HMVR1`), with **0 Apple Clang warnings** and **16/16 native + MCP test suites passing** on bare-metal Apple M4.
 - **4-Architecture Matrix (`tests/cross/`, 69/69 pass):** `x86_64`, `AArch64`, big-endian `PowerPC64`, and `i686` produce byte-identical archives and goldens.
 - **Compiler & Flag Matrix:** `gcc`/`clang` under `-O0`, `-O2`, `-O3`, `-O3 -ffast-math`, and UBSan produce bit-identical bitstreams.
 - **GPU ↔ CPU Parity:** Zero-dependency CUDA PTX `dp4a` (`HDET2`/`HLN7`) produces **100% bit-identical** compressed streams to x86_64 CPU and `AArch64`.
@@ -492,7 +507,7 @@ See [`SECURITY.md`](SECURITY.md) for the full threat model and private vulnerabi
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j --target \
     halo_cli halo_archive_cli halo_container_cli halo_core_cli \
-    halo_hsn3_test halo_hfq1_test halo_hvc1_test halo_living_archive_test halo_crypto_test \
+    halo_hsn3_test halo_hfq1_test halo_hvc1_test halo_hbg1_test halo_living_archive_test halo_crypto_test \
     halo_zstd_test halo_lrc_fuse_test halo_hdet2_test
 
 ./build/halo_hsn3_test

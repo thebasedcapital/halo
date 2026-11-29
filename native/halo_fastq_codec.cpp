@@ -35,6 +35,7 @@ constexpr std::uint8_t kModeFasta = 1;
 constexpr std::uint8_t kModeGzip = 2;
 constexpr std::uint8_t kModeMultiBlock = 3;
 constexpr std::uint8_t kModeFastqPaired = 4;
+constexpr std::uint8_t kModeGzipFastqPaired = 5;
 
 constexpr std::uint64_t kMaxRawBytes = 512ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMaxStreamRawBytes = 4ULL * 1024ULL * 1024ULL * 1024ULL;
@@ -3639,6 +3640,164 @@ Bytes decode_gzip_bio_body(Reader& r) {
     return out;
 }
 
+Bytes inflate_gzip_only(View raw) {
+    need(raw.size() >= 18U && raw.size() <= kMaxRawBytes, "gzip donor size out of bounds");
+    Bytes inflated_all;
+    std::size_t p = 0;
+    std::size_t members = 0;
+    while (p < raw.size() && members < kMaxGzipMembers) {
+        const auto h = parse_gzip_header(raw, p);
+        if (!h) break;
+        const std::size_t room = raw.size() - *h;
+        const std::size_t inf_budget = kMaxRawBytes - inflated_all.size();
+        auto inf = halo::deflate_replay::inflate(raw.subspan(*h, room), inf_budget);
+        if (!inf || inf->consumed == 0U || inf->consumed > room) fail("gzip donor inflate failed");
+        const std::size_t trailer_pos = *h + inf->consumed;
+        need(raw.size() - trailer_pos >= 8U, "truncated gzip donor trailer");
+        inflated_all.insert(inflated_all.end(), inf->bytes.begin(), inf->bytes.end());
+        p = trailer_pos + 8U;
+        ++members;
+    }
+    need(members > 0U && !inflated_all.empty(), "empty inflated gzip donor");
+    return inflated_all;
+}
+
+Bytes encode_gzip_fastq_paired(View r2_gz, View r1_plain) {
+    need(r2_gz.size() >= 18U && r2_gz.size() <= kMaxRawBytes, "gzip paired R2 size out of bounds");
+    struct Member {
+        std::size_t offset = 0;
+        std::size_t compressed = 0;
+        std::size_t inflated_len = 0;
+        Bytes recipe;
+    };
+    std::vector<Member> members;
+    Bytes inflated_all;
+    std::size_t p = 0;
+    std::size_t recipe_total = 0;
+    while (p < r2_gz.size() && members.size() < kMaxGzipMembers) {
+        const auto h = parse_gzip_header(r2_gz, p);
+        if (!h) break;
+        const std::size_t room = r2_gz.size() - *h;
+        const std::size_t inf_budget = kMaxRawBytes - inflated_all.size();
+        const std::size_t rec_budget = std::min<std::size_t>(8U * 1024U * 1024U, kMaxGzipRecipesBytes - recipe_total);
+        auto a = halo::deflate_replay::analyze(r2_gz.subspan(*h, room), inf_budget, rec_budget);
+        if (!a || a->consumed == 0U || a->consumed > room || a->recipe.empty()) {
+            fail("deflate replay analysis failed on paired R2.fastq.gz");
+        }
+        const std::size_t trailer_pos = *h + a->consumed;
+        need(r2_gz.size() - trailer_pos >= 8U, "truncated gzip paired R2 trailer");
+        const auto rd32 = [&](std::size_t off) noexcept {
+            return static_cast<std::uint32_t>(r2_gz[off]) |
+                   (static_cast<std::uint32_t>(r2_gz[off + 1U]) << 8U) |
+                   (static_cast<std::uint32_t>(r2_gz[off + 2U]) << 16U) |
+                   (static_cast<std::uint32_t>(r2_gz[off + 3U]) << 24U);
+        };
+        need(halo::crc32(a->inflated.data(), a->inflated.size()) == rd32(trailer_pos) &&
+             static_cast<std::uint32_t>(a->inflated.size()) == rd32(trailer_pos + 4U),
+             "gzip paired R2 CRC32/ISIZE mismatch");
+        recipe_total += a->recipe.size();
+        members.push_back({*h, a->consumed, a->inflated.size(), std::move(a->recipe)});
+        inflated_all.insert(inflated_all.end(), a->inflated.begin(), a->inflated.end());
+        p = trailer_pos + 8U;
+    }
+    need(!members.empty() && !inflated_all.empty() && inflated_all[0] == '@',
+         "inflated paired R2 is not FASTQ");
+
+    const PairedMateDonor mate = extract_r1_donor(r1_plain, /*build_perm=*/true);
+    const Bytes inner_paired = encode_fastq(inflated_all, nullptr, &mate);
+
+    Bytes meta;
+    std::size_t removed = 0;
+    for (const auto& m : members) {
+        put_varint(meta, m.offset);
+        put_varint(meta, m.compressed);
+        put_varint(meta, m.inflated_len);
+        put_varint(meta, m.recipe.size());
+        meta.insert(meta.end(), m.recipe.begin(), m.recipe.end());
+        removed += m.compressed;
+    }
+    put_varint(meta, r2_gz.size() - removed);
+    std::size_t cursor = 0;
+    for (const auto& m : members) {
+        meta.insert(meta.end(), r2_gz.begin() + static_cast<std::ptrdiff_t>(cursor),
+                    r2_gz.begin() + static_cast<std::ptrdiff_t>(m.offset));
+        cursor = m.offset + m.compressed;
+    }
+    meta.insert(meta.end(), r2_gz.begin() + static_cast<std::ptrdiff_t>(cursor), r2_gz.end());
+
+    Bytes out;
+    out.insert(out.end(), {'H', 'F', 'Q', '1'});
+    put_u8(out, kModeGzipFastqPaired);
+    put_varint(out, r2_gz.size());
+    put_varint(out, inflated_all.size());
+    put_varint(out, members.size());
+    write_blob(out, meta);
+    put_varint(out, inner_paired.size());
+    out.insert(out.end(), inner_paired.begin(), inner_paired.end());
+    return out;
+}
+
+Bytes decode_gzip_fastq_paired_body(Reader& r, View r1_plain) {
+    const std::size_t orig_gz_size = static_cast<std::size_t>(r.varint(kMaxStreamRawBytes));
+    const std::size_t inflated_total = static_cast<std::size_t>(r.varint(kMaxStreamRawBytes));
+    const std::size_t num_members = static_cast<std::size_t>(r.varint(kMaxGzipMembers));
+    need(num_members >= 1U && orig_gz_size >= 18U, "invalid gzip paired header");
+
+    const Bytes meta = read_blob(r, kMaxGzipRecipesBytes + orig_gz_size + 65536U);
+    const std::size_t inner_len = static_cast<std::size_t>(r.varint(kMaxStreamRawBytes));
+    const View inner_payload = r.take(inner_len);
+    need(inner_payload.size() >= 5U && std::memcmp(inner_payload.data(), "HFQ1", 4U) == 0 &&
+             inner_payload[4] == kModeFastqPaired,
+         "invalid inner paired HFQ1");
+
+    const Bytes inflated = decode_paired_payload(inner_payload, r1_plain);
+    need(inflated.size() == inflated_total, "gzip paired inflated size mismatch");
+
+    Reader mr{meta, 0U};
+    struct Rec { std::size_t offset; std::size_t compressed; std::size_t inflated_len; View recipe; };
+    std::vector<Rec> recs;
+    recs.reserve(num_members);
+    std::size_t prev_end = 0;
+    std::size_t removed = 0;
+    std::size_t inf_sum = 0;
+    for (std::size_t i = 0; i < num_members; ++i) {
+        const std::size_t off = static_cast<std::size_t>(mr.varint(orig_gz_size));
+        const std::size_t comp = static_cast<std::size_t>(mr.varint(orig_gz_size));
+        const std::size_t ilen = static_cast<std::size_t>(mr.varint(inflated_total - inf_sum));
+        const std::size_t rlen = static_cast<std::size_t>(mr.varint(kMaxGzipRecipesBytes));
+        need(off >= prev_end && comp >= 1U && comp <= orig_gz_size - off && rlen >= 1U, "invalid gzip paired member bounds");
+        recs.push_back({off, comp, ilen, mr.take(rlen)});
+        prev_end = off + comp;
+        removed += comp;
+        inf_sum += ilen;
+    }
+    need(inf_sum == inflated_total, "gzip paired inflated sum mismatch");
+    const std::size_t skel_len = static_cast<std::size_t>(mr.varint(orig_gz_size));
+    need(skel_len == orig_gz_size - removed, "gzip paired skeleton size mismatch");
+    const View skel = mr.take(skel_len);
+    mr.finish();
+
+    Bytes out;
+    out.reserve(orig_gz_size);
+    std::size_t sp = 0;
+    std::size_t ip = 0;
+    for (const auto& rec : recs) {
+        const std::size_t lit_n = rec.offset - out.size();
+        need(sp + lit_n <= skel.size(), "truncated gzip paired skeleton");
+        out.insert(out.end(), skel.begin() + static_cast<std::ptrdiff_t>(sp),
+                   skel.begin() + static_cast<std::ptrdiff_t>(sp + lit_n));
+        sp += lit_n;
+        const Bytes rebuilt = halo::deflate_replay::reconstruct(
+            View(inflated).subspan(ip, rec.inflated_len), rec.recipe, rec.compressed);
+        need(rebuilt.size() == rec.compressed, "reconstructed gzip paired deflate size mismatch");
+        out.insert(out.end(), rebuilt.begin(), rebuilt.end());
+        ip += rec.inflated_len;
+    }
+    out.insert(out.end(), skel.begin() + static_cast<std::ptrdiff_t>(sp), skel.end());
+    need(out.size() == orig_gz_size, "reconstructed gzip paired size mismatch");
+    return out;
+}
+
 }  // namespace
 
 // --- Public API -------------------------------------------------------------
@@ -3725,19 +3884,42 @@ Bytes decode_payload(View payload) {
 }
 
 Bytes encode_paired_payload(View r2_data, View r1_data) {
-    need(!r2_data.empty() && r2_data.size() <= kMaxRawBytes && r2_data[0] == '@',
-         "paired R2 must be plain FASTQ <= 512 MiB");
-    const PairedMateDonor mate = extract_r1_donor(r1_data, /*build_perm=*/true);
+    need(!r2_data.empty() && r2_data.size() <= kMaxRawBytes, "paired R2 size out of bounds");
+    need(!r1_data.empty() && r1_data.size() <= kMaxRawBytes, "paired R1 size out of bounds");
+    Bytes r1_storage;
+    View r1_plain = r1_data;
+    if (r1_data.size() >= 18U && r1_data[0] == 0x1FU && r1_data[1] == 0x8BU && r1_data[2] == 0x08U) {
+        r1_storage = inflate_gzip_only(r1_data);
+        r1_plain = r1_storage;
+    }
+    need(!r1_plain.empty() && r1_plain[0] == '@', "paired R1 must be FASTQ or .fastq.gz");
+    if (r2_data.size() >= 18U && r2_data[0] == 0x1FU && r2_data[1] == 0x8BU && r2_data[2] == 0x08U) {
+        return encode_gzip_fastq_paired(r2_data, r1_plain);
+    }
+    need(r2_data[0] == '@', "paired R2 must be FASTQ or .fastq.gz");
+    const PairedMateDonor mate = extract_r1_donor(r1_plain, /*build_perm=*/true);
     return encode_fastq(r2_data, nullptr, &mate);
 }
 
 Bytes decode_paired_payload(View payload, View r1_data) {
     need(payload.size() >= 5U && std::memcmp(payload.data(), "HFQ1", 4U) == 0, "invalid HFQ1 paired magic");
+    Bytes r1_storage;
+    View r1_plain = r1_data;
+    if (r1_data.size() >= 18U && r1_data[0] == 0x1FU && r1_data[1] == 0x8BU && r1_data[2] == 0x08U) {
+        r1_storage = inflate_gzip_only(r1_data);
+        r1_plain = r1_storage;
+    }
     Reader r{payload, 4U};
     const std::uint8_t mode = r.u8();
-    need(mode == kModeFastqPaired, "expected HFQ1 Mode 4 (paired-end mate)");
-    const PairedMateDonor mate = extract_r1_donor(r1_data, /*build_perm=*/true);
-    Bytes out = decode_fastq_body(r, &mate);
+    Bytes out;
+    if (mode == kModeFastqPaired) {
+        const PairedMateDonor mate = extract_r1_donor(r1_plain, /*build_perm=*/true);
+        out = decode_fastq_body(r, &mate);
+    } else if (mode == kModeGzipFastqPaired) {
+        out = decode_gzip_fastq_paired_body(r, r1_plain);
+    } else {
+        fail("expected HFQ1 Mode 4 or 5 (paired-end mate)");
+    }
     r.finish();
     return out;
 }

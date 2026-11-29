@@ -34,6 +34,10 @@ struct ArchiveBackend {
     // (byte range inside the file), tokens, cosine, first_line, last_line, span_sha256 (the pack-time receipt of
     // those whole lines)}. Used by `semantic_search` and RRF-fused `hybrid_search`; `verify` re-decodes and checks them.
     std::function<json(const std::string& query, std::size_t limit)> semantic_search;
+    // Present only when the archive carries HVC1/HBG1 indexed genomic files: zero-decode interval
+    // directory inspection (info_only=true) and sub-block genomic region / rsID / sample-projected
+    // querying without decompressing non-overlapping blocks.
+    std::function<json(const json& args, std::optional<std::uint64_t> remaining)> bio_query;
 };
 
 // Reads requests from `in` until EOF; `send` receives one serialized message per call.

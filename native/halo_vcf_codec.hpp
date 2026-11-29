@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -27,7 +29,7 @@ namespace halo::vcf {
 
 // Pure-integer statistics breakdown for HVC1 encoding (zero floating-point types).
 struct EncodeStats {
-    std::uint8_t mode = 0;  // 0 = VCF, 1 = GZIP-VCF, 2 = MultiBlock
+    std::uint8_t mode = 0;  // 0 = VCF, 1 = GZIP-VCF, 2 = MultiBlock, 3 = IndexedMultiBlock
     std::uint64_t raw_bytes = 0;
     std::uint64_t total_encoded_bytes = 0;
     std::uint64_t num_variants = 0;
@@ -41,6 +43,73 @@ struct EncodeStats {
     bool used_pbwt = false;
     bool pbwt_haploid = false;
 };
+
+struct ChromRange {
+    std::string chrom;
+    std::uint64_t pos_min = 0;
+    std::uint64_t pos_max = 0;
+};
+
+struct VcfBlockMeta {
+    std::uint64_t raw_offset = 0;
+    std::uint64_t raw_size = 0;
+    std::uint64_t payload_offset = 0;
+    std::uint64_t payload_size = 0;
+    std::uint64_t variant_count = 0;
+    std::vector<ChromRange> ranges;
+};
+
+struct VcfIndexSummary {
+    bool indexed = false;
+    bool is_gzip_wrapped = false;
+    std::uint64_t raw_bytes = 0;
+    std::uint64_t compressed_bytes = 0;
+    std::uint64_t total_variants = 0;
+    std::uint64_t num_blocks = 0;
+    std::vector<std::string> samples;
+    std::vector<ChromRange> chrom_ranges;
+    std::vector<VcfBlockMeta> blocks;
+};
+
+struct VcfQuery {
+    std::string chrom;            // empty => all chromosomes
+    std::uint64_t pos_start = 0;  // 1-based inclusive (0 => unbounded)
+    std::uint64_t pos_end = 0;    // 1-based inclusive (0 => unbounded)
+    std::string rsid;             // optional exact ID match (or ';' token in ID field)
+    std::vector<std::string> samples;  // optional sample subset; empty => keep original line
+    std::size_t limit = 100;      // max returned variant rows (0 => unlimited up to 100000)
+    bool include_header = false;
+    bool info_only = false;
+};
+
+struct VcfQueryResult {
+    VcfIndexSummary index;
+    std::uint64_t blocks_decoded = 0;
+    std::uint64_t raw_bytes_decoded = 0;
+    std::uint64_t variants_matched = 0;
+    bool truncated = false;
+    std::vector<std::string> header_lines;
+    std::vector<std::string> matched_lines;
+};
+
+// Parse genomic region spec: "chrY", "Y:2655000", or "chrY:2655000-2656000" (commas allowed).
+[[nodiscard]] bool parse_region(
+    std::string_view spec,
+    std::string& chrom,
+    std::uint64_t& start,
+    std::uint64_t& end
+);
+
+// Zero-decode metadata & genomic interval directory inspection of an HVC1 payload (.vcf or .vcf.gz).
+[[nodiscard]] VcfIndexSummary inspect_vcf_index(std::span<const std::uint8_t> payload);
+
+// Genomic region / rsID / sample-projected query over an HVC1 payload, decoding ONLY overlapping blocks.
+// For continuation chunks lacking a #CHROM header line, pass fallback_samples from chunk 0.
+[[nodiscard]] VcfQueryResult query_vcf_payload(
+    std::span<const std::uint8_t> payload,
+    const VcfQuery& query,
+    const std::vector<std::string>& fallback_samples = {}
+);
 
 // Encode a plain VCF (full or headerless variant slice) or .vcf.gz / BGZF into an HVC1 payload.
 // Throws std::runtime_error if input cannot be represented losslessly by HVC1.

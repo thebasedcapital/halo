@@ -18,9 +18,10 @@ namespace {
 
 void usage() {
     std::cerr << "usage:\n"
-              << "  halo_cli pack SOURCE OUT.halo [--profile hot|agent|archival|archive|max|dataset|checkpoint] [--codec auto|raw|cm|cm2|cm3|cm4|bcj-cm3|bcj-cm4|llm-ac-det|llm-ac-det2|llm-ac-det2-adapt|gguf-weight|safetensors-weight|bio-fastq|bio-vcf] [--kv-quarot] [--model MODEL.gguf] [--device cpu|cuda] [--password PASS] [--parity on|off] [--index] [--substr-index] [--hsem [--hsem-mode rabitq2|rabitq1|blockquant2|flyhash|int8]]\n"
+              << "  halo_cli pack SOURCE OUT.halo [--profile hot|agent|archival|archive|max|dataset|checkpoint] [--codec auto|raw|cm|cm2|cm3|cm4|bcj-cm3|bcj-cm4|llm-ac-det|llm-ac-det2|llm-ac-det2-adapt|gguf-weight|safetensors-weight|bio-fastq|bio-vcf|bio-bed] [--kv-quarot] [--model MODEL.gguf] [--device cpu|cuda] [--password PASS] [--parity on|off] [--index] [--substr-index] [--hsem [--hsem-mode rabitq2|rabitq1|blockquant2|flyhash|int8]]\n"
               << "  halo_cli append ARCHIVE.halo SOURCE [--prefix DIR] [--parity on|off] [--password PASS] [--delta-depth N]\n"
               << "  halo_cli lineage ARCHIVE.halo [--json] [--password PASS]\n"
+              << "  halo_cli bio-query ARCHIVE.halo [--path FILE] [--region CHR:START-END] [--rsid ID] [--feature TYPE] [--samples A,B] [--limit N] [--header] [--info] [--json] [--password PASS]\n"
               << "  halo_cli unpack ARCHIVE.halo OUT_DIR [--overwrite] [--device cpu|cuda] [--password PASS]\n"
               << "  halo_cli extract ARCHIVE.halo ARCHIVE_PATH OUT_PATH_OR_DIR [--overwrite] [--preserve-path] [--device cpu|cuda] [--password PASS]\n"
               << "  halo_cli preview ARCHIVE.halo ARCHIVE_PATH OUT_PATH_OR_DIR [--level L0|L1|L2|L3|L4] [--overwrite] [--password PASS]\n"
@@ -117,7 +118,7 @@ int main(int argc, char** argv) {
         std::vector<std::string> rest;
         for (int i = 2; i < argc; ++i) rest.emplace_back(argv[i]);
 
-        if (command == "pack" || command == "append" || command == "lineage" || command == "unpack" || command == "extract" || command == "preview" || command == "sign" || command == "verify" || command == "optimize" || command == "recover" || command == "repair" || command == "context" || command == "cat" || command == "mcp" || command == "check" || command == "grep" || command == "semantic") {
+        if (command == "pack" || command == "append" || command == "lineage" || command == "bio-query" || command == "unpack" || command == "extract" || command == "preview" || command == "sign" || command == "verify" || command == "optimize" || command == "recover" || command == "repair" || command == "context" || command == "cat" || command == "mcp" || command == "check" || command == "grep" || command == "semantic") {
             std::vector<std::string> args;
             args.push_back(command == "repair" ? "recover" : command);
             args.insert(args.end(), rest.begin(), rest.end());

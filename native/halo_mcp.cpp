@@ -188,7 +188,7 @@ json schema(json properties, json required = json::array()) {
     return {{"type", "object"}, {"properties", std::move(properties)}, {"required", std::move(required)}, {"additionalProperties", false}};
 }
 
-json tool_definitions(bool semantic, bool hybrid, bool substr_index) {
+json tool_definitions(bool semantic, bool hybrid, bool substr_index, bool bio_query) {
     const json read_only = {{"readOnlyHint", true}, {"destructiveHint", false}, {"idempotentHint", true}, {"openWorldHint", false}};
     const json filter_props = {
         {"glob", {{"type", "string"}, {"description", "Path glob: * and ? stay in one segment, ** crosses segments (e.g. \"src/**/*.py\")."}}},
@@ -315,6 +315,25 @@ json tool_definitions(bool semantic, bool hybrid, bool substr_index) {
                 {"pattern", {{"type", "string"}, {"description", "Exact substring to search for."}}},
                 {"limit", {{"type", "integer"}, {"minimum", 1}, {"maximum", 5000}, {"default", 20}}},
             }, {"pattern"})},
+            {"annotations", read_only},
+        });
+    }
+    if (bio_query) {
+        tools.push_back({
+            {"name", "bio_query"},
+            {"title", "Genomic region & variant query (HVC1/HBG1)"},
+            {"description", "Tabix-free genomic interval query over indexed HVC1 VCF/.vcf.gz and HBG1 BED/GFF3/GTF files inside the archive. "
+                            "Set info_only=true for 0-byte-decode chromosome/coordinate/sample discovery; pass region (e.g. \"chrY:2655000-2657000\"), "
+                            "optional rsid, and optional samples array to decode ONLY overlapping sub-blocks and return sample-projected rows + decode receipt."},
+            {"inputSchema", schema({
+                {"path", {{"type", "string"}, {"description", "Archive path to a VCF/BED/GFF/GTF file (optional if archive has one genomic file)."}}},
+                {"region", {{"type", "string"}, {"description", "Genomic interval such as \"chrY:2655000-2657000\", \"Y:2655180\", or \"chr22\"."}}},
+                {"rsid", {{"type", "string"}, {"description", "Exact variant ID filter (e.g. \"rs2032652\")."}}},
+                {"samples", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Optional VCF sample names to project instead of returning all columns."}}},
+                {"limit", {{"type", "integer"}, {"minimum", 1}, {"maximum", 10000}, {"default", 100}}},
+                {"include_header", {{"type", "boolean"}, {"default", false}}},
+                {"info_only", {{"type", "boolean"}, {"default", false}, {"description", "Inspect embedded genomic directory only (0 blocks decoded)."}}},
+            })},
             {"annotations", read_only},
         });
     }
@@ -492,7 +511,7 @@ private:
             const bool has_sem = static_cast<bool>(backend_.semantic_search);
             const bool has_hybrid = has_lexical_index() || has_sem;
             const bool has_substr = has_substr_index();
-            return {{"tools", tool_definitions(has_sem, has_hybrid, has_substr)}};
+            return {{"tools", tool_definitions(has_sem, has_hybrid, has_substr, static_cast<bool>(backend_.bio_query))}};
         }
         if (method == "tools/call") return call_tool(params);
         if (method == "resources/list") return resources_list(params);
@@ -540,6 +559,10 @@ private:
             if (name == "semantic_search") return text_result(serialize(semantic_search(checked), 1));
             if (name == "hybrid_search") return text_result(serialize(hybrid_search(checked), 1));
             if (name == "substring_search") return text_result(serialize(substring_search(checked), 1));
+            if (name == "bio_query") {
+                if (!backend_.bio_query) throw ToolError("this archive has no indexed HVC1/HBG1 genomic files");
+                return text_result(serialize(backend_.bio_query(checked, remaining_budget()), 1));
+            }
             if (name == "verify") {
                 const auto report = backend_.verify(remaining_budget());
                 return text_result(serialize(report, 1), !report.value("ok", false));
@@ -607,6 +630,7 @@ private:
                 {"hsem_index", static_cast<bool>(backend_.semantic_search)},
                 {"hybrid_search", lexical || static_cast<bool>(backend_.semantic_search)},
                 {"substring_index", has_substr_index()},
+                {"bio_genomic_index", static_cast<bool>(backend_.bio_query)},
                 {"parity_groups", object_at(integrity, "recovery").contains("groups") ? object_at(integrity, "recovery")["groups"].size() : 0},
                 {"encrypted", object_at(metadata, "encryption").value("enabled", false)},
                 {"signatures", integrity.contains("signatures") ? integrity["signatures"].size() : 0},
