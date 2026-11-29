@@ -9,6 +9,7 @@
 #include "halo_weight_codecs.hpp"
 #include "halo_png_structure.hpp"
 #include "halo_container_lane.hpp"
+#include "halo_fastq_codec.hpp"
 #include "halo_lzma.hpp"
 #include "halo_bcj.hpp"
 #include "halo_sketch.hpp"
@@ -86,6 +87,7 @@ constexpr int kCodecCm4 = 28;          // HCM4 COCOB + Fixed-Share integer conte
 constexpr int kCodecBcjCm4 = 29;       // executable branch filter + HCM4
 constexpr int kCodecSafetensorsDelta = 30; // HSN3 zero-float tensor-aware safetensors delta
 constexpr int kCodecGgufDelta = 31;        // HGD2 zero-float tensor-aware GGUF delta
+constexpr int kCodecBioFastq = 32;         // HFQ1 zero-float genomics FASTQ/FASTA/.fastq.gz codec
 constexpr int kCodecDeflate = 0;  // legacy zlib DEFLATE decode/forced-codec support
 using Sha256Digest = std::array<std::uint8_t, 32>;
 constexpr int kCodecZstd = 1;     // zstd — general-purpose auto fallback
@@ -999,10 +1001,12 @@ std::string codec_name(int codec) {
     if (codec == kCodecBcjCm4) return "bcj-cm4";
     if (codec == kCodecSafetensorsDelta) return "safetensors-delta";
     if (codec == kCodecGgufDelta) return "gguf-delta";
+    if (codec == kCodecBioFastq) return "bio-fastq";
     return "unknown-" + std::to_string(codec);
 }
 
 int codec_id(const std::string& name) {
+    if (name == "bio-fastq" || name == "hfq1" || name == "fastq") return kCodecBioFastq;
     if (name == "hvm") return kCodecHvm;
     if (name == "llm-ac-hrr") return kCodecLlmAcHrr;
     if (name == "llm-ac-det" || name == "llm-ac-det2" || name == "llm-ac-det2-adapt") return kCodecLlmAcDet;
@@ -1675,6 +1679,7 @@ std::vector<std::uint8_t> encode_payload(int codec, const std::vector<std::uint8
     if (codec == kCodecRaw) return raw;
     if (codec == kCodecGgufWeight) return halo_native_gguf::encode_payload(raw);
     if (codec == kCodecSafetensorsWeight) return halo_native_safetensors::encode_payload(raw);
+    if (codec == kCodecBioFastq) return halo::bio::encode_payload(raw);
     throw std::runtime_error("unsupported encode codec");
 }
 
@@ -1710,6 +1715,7 @@ std::vector<std::uint8_t> decode_payload(int codec, const std::vector<std::uint8
     if (codec == kCodecRaw) return payload;
     if (codec == kCodecGgufWeight) return halo_native_gguf::decode_payload(payload);
     if (codec == kCodecSafetensorsWeight) return halo_native_safetensors::decode_payload(payload);
+    if (codec == kCodecBioFastq) return halo::bio::decode_payload(payload);
     throw std::runtime_error("unsupported decode codec");
 }
 
@@ -1721,6 +1727,7 @@ int choose_codec(const std::vector<std::uint8_t>& raw, const std::string& reques
         for (int i = 0; i < 8; ++i) header_len |= static_cast<std::uint64_t>(raw[i]) << (8 * i);
         if (header_len >= 2 && header_len <= raw.size() - 8 && raw[8] == '{') return kCodecSafetensorsWeight;
     }
+    if (halo::bio::is_bio_candidate(raw)) return kCodecBioFastq;
     if (jsonl_column_candidate(raw)) return kCodecJsonlColumnXz;
     if (csv_column_candidate(raw)) return kCodecCsvColumnZstd;
     if (has_llm && halo::is_probably_text(raw)) return kCodecLlmAcDet;
@@ -2438,6 +2445,7 @@ bool should_use_cdc_chunks(const std::vector<std::uint8_t>& raw, const PackOptio
            !halo::container_lane::candidate(raw) &&
            !csv_column_candidate(raw) &&
            !jsonl_column_candidate(raw) &&
+           !halo::bio::is_bio_candidate(raw) &&
            !looks_like_native_weight_payload(raw);
 }
 
@@ -2480,6 +2488,7 @@ bool should_try_polyglot_split(const std::vector<std::uint8_t>& raw, const PackO
            !halo::container_lane::candidate(raw) &&
            !csv_column_candidate(raw) &&
            !jsonl_column_candidate(raw) &&
+           !halo::bio::is_bio_candidate(raw) &&
            !looks_like_native_weight_payload(raw);
 }
 
@@ -2705,7 +2714,7 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
             chunk.codec = choose_codec(chunk.raw, options.requested_codec, !options.llm.model_path.empty());
         }
         const bool sniffed_weight = options.requested_codec == "auto" &&
-            (chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight);
+            (chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecBioFastq);
         bool incumbent_ready = false;
         if (chunk.codec == kCodecZstd && !chunk.exec_regions.empty() && cm3_lane_open() && !plain_cm3_needed()) {
             // The filtered zstd frame already stands in for the plain one: the filtered HCM3 candidate
@@ -2754,7 +2763,7 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
     // Standalone large binary streams (including tar) need the same context as
     // text. Keep automatic predictor histories bounded by the solid limit.
     if (cm3_lane_open() && chunk.codec != kCodecGgufWeight && chunk.codec != kCodecSafetensorsWeight &&
-        chunk.codec != kCodecLlmAcDet) {
+        chunk.codec != kCodecBioFastq && chunk.codec != kCodecLlmAcDet) {
         if (plain_cm3_needed()) {
             auto cm_payload = halo::cm3::encode(chunk.raw);
             if (cm_payload.size() < payload.size()) {
@@ -2799,7 +2808,7 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
         }
     }
     if (options.requested_codec == "auto" && options.intent != "hot" && options.intent != "agent" &&
-        halo::container_lane::candidate(chunk.raw)) {
+        chunk.codec != kCodecBioFastq && halo::container_lane::candidate(chunk.raw)) {
         if (auto expanded = halo::container_lane::encode(chunk.raw, options.container_inflated_budget, nullptr, options.profile == "max" || options.enable_prior);
             expanded && expanded->size() + 16 < payload.size()) {
             chunk.codec = kCodecContainerCm3;
@@ -3650,7 +3659,8 @@ PreparedPackEntry load_pack_entry(const InputEntry& entry, const PackOptions& op
     const auto image = detect_image(prepared.raw);
     prepared.ladder = image ? media_ladder(*image, prepared.raw) : halo::json(nullptr);
     if (options.enable_solid && options.requested_codec == "auto" && options.llm.model_path.empty() &&
-        prepared.ladder.is_null() && prepared.chunks.size() == 1 && !looks_like_native_weight_payload(prepared.raw)) {
+        prepared.ladder.is_null() && prepared.chunks.size() == 1 && !looks_like_native_weight_payload(prepared.raw) &&
+        !halo::bio::is_bio_candidate(prepared.raw)) {
         const bool text_like = halo::is_probably_text(prepared.raw);
         const auto max_raw = text_like ? kSolidTextFileMaxRaw : kSolidSmallFileMaxRaw;
         prepared.chunks.front().defer_xz_for_solid = !prepared.raw.empty() && prepared.raw.size() <= max_raw;
@@ -4778,7 +4788,7 @@ void pack_archive(const fs::path& source, const fs::path& archive, const PackOpt
         const auto first_codec = prepared.chunks.empty() ? kCodecRaw : prepared.chunks.front().codec;
         const std::string codec_layer = cdc_file ? "native-cdc-zstd" : "native-" + codec_name(first_codec);
         const bool text_codec = first_codec == kCodecLlmAc || first_codec == kCodecLlmAcHrr || first_codec == kCodecLlmAcDet || first_codec == kCodecCsvColumnZstd || first_codec == kCodecCsvColumnXz || first_codec == kCodecJsonlColumnXz;
-        const halo::json modality = is_image ? halo::json("image") : (text_codec ? halo::json("text") : ((first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight || first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta) ? halo::json("weight") : halo::json("binary")));
+        const halo::json modality = is_image ? halo::json("image") : (first_codec == kCodecBioFastq ? halo::json("genomics") : (text_codec ? halo::json("text") : ((first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight || first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta) ? halo::json("weight") : halo::json("binary"))));
         files.push_back(file_record(prepared.entry, entry_raw_size(prepared), prepared.hash, chunk_refs, codec_layer, modality, prepared.ladder));
         if (options.enable_index) { if (auto bundle = halo::hrr_bundle_chunk_refs(file_chunk_hashes, hrr_chunk_vectors)) hrr_file_bundles[prepared.entry.archive_path] = *bundle; }
         if (options.enable_context) context_entries.push_back({prepared.entry.archive_path, prepared.raw});
@@ -4800,7 +4810,7 @@ void pack_archive(const fs::path& source, const fs::path& archive, const PackOpt
             {"codec", chunk.codec},
             {"codec_name", chunk.codec_name},
             {"fidelity", "L4"},
-            {"modality", (chunk.codec == kCodecLlmAc || chunk.codec == kCodecLlmAcHrr || chunk.codec == kCodecLlmAcDet || chunk.codec == kCodecCsvColumnZstd || chunk.codec == kCodecCsvColumnXz || chunk.codec == kCodecJsonlColumnXz) ? "text" : ((chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecSafetensorsDelta || chunk.codec == kCodecGgufDelta) ? "weight" : "binary")},
+            {"modality", chunk.codec == kCodecBioFastq ? "genomics" : ((chunk.codec == kCodecLlmAc || chunk.codec == kCodecLlmAcHrr || chunk.codec == kCodecLlmAcDet || chunk.codec == kCodecCsvColumnZstd || chunk.codec == kCodecCsvColumnXz || chunk.codec == kCodecJsonlColumnXz) ? "text" : ((chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecSafetensorsDelta || chunk.codec == kCodecGgufDelta) ? "weight" : "binary"))},
             {"encrypted", chunk.encrypted},
             {"encryption", chunk.encryption},
             {"payload_sha256", chunk.payload_sha256},
@@ -7771,7 +7781,7 @@ void append_archive(
                     {"codec", part.codec},
                     {"codec_name", codec_name(part.codec)},
                     {"fidelity", "L4"},
-                    {"modality", is_w ? "weight" : "binary"},
+                    {"modality", part.codec == kCodecBioFastq ? "genomics" : (is_w ? "weight" : "binary")},
                     {"encrypted", encryption_context.enabled},
                     {"encryption", part.chunk_encryption},
                     {"payload_sha256", part.payload_sha256},
@@ -7797,7 +7807,7 @@ void append_archive(
         const bool is_image = !pe.ladder.is_null();
         const bool is_w = (first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight ||
                            first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta);
-        const halo::json modality = is_image ? halo::json("image") : (is_w ? halo::json("weight") : halo::json("binary"));
+        const halo::json modality = is_image ? halo::json("image") : (first_codec == kCodecBioFastq ? halo::json("genomics") : (is_w ? halo::json("weight") : halo::json("binary")));
         files.push_back(file_record(pe.entry, entry_raw_size(pe), pe.hash, chunk_refs, "native-" + codec_name(first_codec), modality, pe.ladder));
     }
 
@@ -7921,7 +7931,7 @@ void append_archive(
 
 void usage() {
     std::cerr << "usage:\n"
-              << "  halo_archive_cli pack SOURCE OUT.halo [--profile hot|agent|archival|archive|max|dataset|checkpoint] [--codec|--force-codec auto|raw|cm|cm2|cm3|cm4|bcj-cm3|bcj-cm4|cm3-prior|cm-primed|cm2-primed|cm3-primed|hvm|llm-ac-det|llm-ac-det2|llm-ac-det2-adapt|gguf-weight|safetensors-weight] [--kv-quarot] [--model MODEL.gguf] [--device cpu|cuda] [--llm-block N] [--delta] [--delta-tau F] [--delta-depth N] [--password PASS] [--parity [on|off]] [--index|--no-index] [--index-budget-floor BYTES] [--substr-index|--no-substr-index] [--solid|--no-solid] [--file-hashes] [--context|--no-context] [--hsem [--hsem-mode rabitq2|rabitq1|blockquant2|flyhash|int8] [--hsem-tap N]] [--jobs N]\n"
+              << "  halo_archive_cli pack SOURCE OUT.halo [--profile hot|agent|archival|archive|max|dataset|checkpoint] [--codec|--force-codec auto|raw|cm|cm2|cm3|cm4|bcj-cm3|bcj-cm4|cm3-prior|cm-primed|cm2-primed|cm3-primed|hvm|llm-ac-det|llm-ac-det2|llm-ac-det2-adapt|gguf-weight|safetensors-weight|bio-fastq] [--kv-quarot] [--model MODEL.gguf] [--device cpu|cuda] [--llm-block N] [--delta] [--delta-tau F] [--delta-depth N] [--password PASS] [--parity [on|off]] [--index|--no-index] [--index-budget-floor BYTES] [--substr-index|--no-substr-index] [--solid|--no-solid] [--file-hashes] [--context|--no-context] [--hsem [--hsem-mode rabitq2|rabitq1|blockquant2|flyhash|int8] [--hsem-tap N]] [--jobs N]\n"
               << "  halo_archive_cli append ARCHIVE.halo SOURCE [--prefix DIR] [--parity on|off] [--password PASS] [--delta-depth N] [--codec auto|...]\n"
               << "  halo_archive_cli lineage ARCHIVE.halo [--json] [--password PASS]\n"
               << "  halo_archive_cli grep ARCHIVE.halo PATTERN [--limit N] [--json]   (zero-decode Move-r HMVR1 substring search; needs pack --substr-index)\n"

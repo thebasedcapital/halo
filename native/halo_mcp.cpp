@@ -308,9 +308,9 @@ json tool_definitions(bool semantic, bool hybrid, bool substr_index) {
         tools.push_back({
             {"name", "substring_search"},
             {"title", "Zero-decode substring search (HMVR1 Move-r)"},
-            {"description", "Exact arbitrary substring search (count + sorted {path, offset} locations) over the archive's Move-r RLBWT "
+            {"description", "Exact arbitrary substring / DNA k-mer search (count + sorted {path, offset} locations) over the archive's Move-r RLBWT "
                             "index (HMVR1) with zero chunk decompression (bytes_decoded == 0). Finds arbitrary code infixes, punctuation, "
-                            "hex literals, and multi-token substrings in O(|P| + occ) time."},
+                            "hex literals, DNA k-mers in FASTQ/FASTA vaults, and multi-token substrings in O(|P| + occ) time."},
             {"inputSchema", schema({
                 {"pattern", {{"type", "string"}, {"description", "Exact substring to search for."}}},
                 {"limit", {{"type", "integer"}, {"minimum", 1}, {"maximum", 5000}, {"default", 20}}},
