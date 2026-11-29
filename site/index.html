@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HALO — compression that keeps your data alive</title>
+  <meta name="description" content="HALO HCM3: pinned repo history 41,851 B, docs/JSON 7,299 B; live 319,337 B tar.gz in 7,717 B, restored bit-for-bit. Zero third-party dependencies; MCP access without extraction.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="HALO — compression that keeps your data alive">
+  <meta property="og:description" content="Pinned HCM3 repo history: 41,851 B vs tar.xz -9e 70,240 B. Live tar.gz: 319,337 B to 7,717 B, byte-exact. Agents search and cite verified lines without extraction.">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="HALO — compression that keeps your data alive">
+  <meta name="twitter:description" content="HCM3 repo history 41,851 B; docs/JSON 7,299 B. Live tar.gz 41.38x smaller, restored bit-for-bit. Zero third-party dependencies; verified MCP citations.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav" aria-label="Primary navigation">
+    <a class="nav__brand" href="index.html" aria-current="page">HALO</a>
+    <nav class="nav__links" aria-label="Site">
+      <a href="#what">What it is</a>
+      <a href="#start">Get started</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="results.html">Results</a>
+      <a href="#agent-access">Agent demo</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <div>
+        <p class="eyebrow">Open source &middot; MIT &middot; public alpha</p>
+        <h1 id="hero-title"><span class="gradient-text">Keep the knowledge.</span></h1>
+        <p class="hero__lede">Lossless archives for people and agents. Measured on named corpora, not a promise about every file.</p>
+      </div>
+      <div class="grid3" aria-label="Three verified claims">
+        <article class="stat">
+          <h3>5.2 MB of repo history (15 versions) &rarr; 41,851 B</h3>
+          <p><strong>41,851 B</strong> vs <code>tar.xz -9e</code> <b>70,240 B</b>; opt-in <code>--profile max</code>: <strong>40,948 B</strong>. HALO&rsquo;s pinned B3 corpus: 720 files, not an arbitrary repository.</p>
+          <p class="source">Source: <a href="results.html#bounded"><code>benchmarks/autoresearch.md</code>, HCM3 B3 run</a>.</p>
+        </article>
+        <article class="stat">
+          <h3>enwik8: 1.530669 bits/char</h3>
+          <p><b>22.95% smaller than <code>xz -9e</code></b>: HCM3 19,133,360 B vs 24,831,648 B. Full 100,000,000-byte input; raw stream, not a complete archive.</p>
+          <p class="small">Still behind paq8f (18,289,559 B) and phda9 (15,242,496 B). Built-in-prior HBP3 wrote 19,145,245 B here: 11,885 B worse than plain.</p>
+          <p class="source">Source: <a href="results.html#enwik8">full HCM3/HBP3 measurements and timings</a>; <a href="https://prize.hutter1.net/">Hutter references</a>.</p>
+        </article>
+        <article class="stat">
+          <h3>Agents read it without unzipping it</h3>
+          <p>Instead of extracting a <code>tar.xz</code> tree: MCP <code>search</code>, <code>grep</code>, citeable hash-verified line ranges, and decode budgets.</p>
+          <p class="small">No files extracted to disk; requested content still decodes, sometimes a whole solid group.</p>
+          <p class="source">Source: <a href="results.html#agents"><code>native/halo_mcp.cpp</code> and the MCP documentation</a>.</p>
+        </article>
+      </div>
+      <div class="actions" aria-label="Primary actions">
+        <a class="button" href="results.html#bounded">See the measured results</a>
+        <a class="button secondary" href="#agent-access">Try agent access</a>
+      </div>
+    </section>
+
+    <section class="stats" aria-label="Project status">
+      <div class="stat"><strong>Public alpha</strong><span>usable today; format still stabilizing</span></div>
+      <div class="stat"><strong>MIT</strong><span>free and open source</span></div>
+      <div class="stat"><strong>Zero third-party deps</strong><span>C++20 + OS; libc/libstdc++ runtime only*</span></div>
+      <div class="stat"><strong>Byte-exact</strong><span>every archive verifies and restores exactly</span></div>
+    </section>
+
+    <section class="section" id="idea" aria-labelledby="idea-title">
+      <p class="kicker">The idea</p>
+      <h2 id="idea-title">A dead blob, or a live object.</h2>
+      <div class="grid2 compare">
+        <article class="card">
+          <div class="compare__tag">tar.xz &mdash; a sealed brick</div>
+          <div class="brick"><span class="brick__mono">one opaque stream</span></div>
+          <ul class="xlist">
+            <li>line-level agent access &rarr; add external tooling</li>
+            <li>verify a line range &rarr; add your own receipts</li>
+            <li>repair corruption &rarr; bring external redundancy</li>
+          </ul>
+        </article>
+        <article class="card">
+          <div class="compare__tag live">.halo &mdash; a live object</div>
+          <div class="stack">
+            <div class="seg"><b>payload</b><span>typed codec lanes</span></div>
+            <div class="seg"><b>index</b><span>query in place</span></div>
+            <div class="seg"><b>receipts</b><span>verify in place</span></div>
+            <div class="seg"><b>parity</b><span>repair in place</span></div>
+            <div class="seg"><b>signature</b><span>prove who made it</span></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="what" aria-labelledby="what-title">
+      <p class="kicker">What it is</p>
+      <h2 id="what-title">An archive that does more than sit there.</h2>
+      <div class="grid3">
+        <article class="card">
+          <span class="feature__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10"/><path d="M8 11l4 4 4-4"/><rect x="4" y="17" width="16" height="4" rx="1"/></svg></span>
+          <h3>Smaller</h3>
+          <p>On the pinned B4 docs/JSON corpus: <strong>7,299 B</strong> (<code>--profile max</code>: <strong>6,517 B</strong>) vs <code>tar.xz -9e</code> <strong>13,572 B</strong>. B5 supported containers: <strong>66,879 B</strong> vs tar.xz <strong>266,484 B</strong>. Complete archives, not payload-only counts. <a href="results.html#bounded">Scope and sources.</a></p>
+        </article>
+        <article class="card">
+          <span class="feature__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></span>
+          <h3>Queryable</h3>
+          <p>Search the contents of an archive <strong>without extracting it to disk</strong>. Indexed search reads the in-archive index; grep and scan-search decode text under an explicit byte budget.</p>
+        </article>
+        <article class="card">
+          <span class="feature__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+          <h3>Trustworthy</h3>
+          <p>Every archive proves itself: cryptographic <strong>receipts</strong> catch any changed byte, optional <strong>signatures</strong> and <strong>encryption</strong>, and one-command <strong>repair</strong> of a corrupted chunk.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="use-cases" aria-labelledby="use-cases-title">
+      <p class="kicker">Use cases</p>
+      <h2 id="use-cases-title">Who would choose HALO over ZIP, tar.xz, or a cold folder?</h2>
+      <div class="grid3">
+        <article class="card">
+          <h3>Prefer it today</h3>
+          <p>Use HALO for source trees, logs, JSONL/CSV exports, transcripts, benchmark runs, release folders, and supported <strong>GGUF/safetensors model weights</strong> where size, verification, and repair matter together.</p>
+        </article>
+        <article class="card">
+          <h3>Prefer it as it grows</h3>
+          <p>PDF/doc archives, research corpora, agent memory, compliance bundles, and broader model-distribution workflows get stronger once extractor-backed indexes and broader corpus validation land.</p>
+        </article>
+        <article class="card">
+          <h3>Still use something else</h3>
+          <p>For one tiny file, PNG/JPEG/WebP, MP4, encrypted blobs, or a universal tar replacement, boring tools still often win. Supported gzip wrappers can be a strong exception: <a href="results.html#containers">the live pinned .tar.gz shrank 41.38&times;, with identical compressed bytes back</a>.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="start" aria-labelledby="start-title">
+      <p class="kicker">Get started</p>
+      <h2 id="start-title">Install in one line, compress anything.</h2>
+      <p class="section__lede">Linux (Debian/Ubuntu, Fedora, Arch). No model or GPU needed. HALO&rsquo;s libraries and CLIs use C++20 and OS syscalls, with <strong>zero third-party dependencies</strong>. <small>*Dynamic runtime support includes libc/libstdc++, libm, and libgcc where needed; <a href="results.html#dependencies">live readelf proof and scope</a>.</small></p>
+      <div class="termwin">
+        <div class="termbar"><span class="term-dot r"></span><span class="term-dot y"></span><span class="term-dot g"></span><span class="term-title">bash</span></div>
+<pre class="termbody"><span class="c-dim"># install</span>
+<span class="c-prompt">$</span> <span class="c-cmd">curl -fsSL https://raw.githubusercontent.com/&lt;OWNER&gt;/&lt;REPO&gt;/main/install.sh | bash</span>
+
+<span class="c-prompt">$</span> <span class="c-cmd">halo pack   ./my-folder out.halo</span>   <span class="c-dim"># compress</span>
+<span class="c-prompt">$</span> <span class="c-cmd">halo verify out.halo</span>              <span class="c-dim"># prove it's intact</span>
+<span class="c-prompt">$</span> <span class="c-cmd">halo unpack out.halo ./restored</span>   <span class="c-dim"># restore, byte-for-byte</span></pre>
+      </div>
+      <div class="actions">
+        <a class="button secondary" href="how-it-works.html">See how it works</a>
+        <a class="button secondary" href="results.html">See the numbers</a>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="who-title">
+      <p class="kicker">Who it's for</p>
+      <h2 id="who-title">Built for a world where programs read storage more than people do.</h2>
+      <div class="grid3">
+        <article class="card">
+          <span class="feature__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="6" width="14" height="13" rx="3"/><path d="M9 2v4M15 2v4M2 11h3M2 15h3M19 11h3M19 15h3"/><circle cx="9.5" cy="12.5" r="1.2"/><circle cx="14.5" cy="12.5" r="1.2"/></svg></span>
+          <h3>AI agents</h3>
+          <p>Compress a day of transcripts overnight, then recall from cold memory without inflating it &mdash; the index answers queries without unpacking.</p>
+        </article>
+        <article class="card">
+          <span class="feature__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg></span>
+          <h3>CI &amp; fleets</h3>
+          <p>Encode once, verify everywhere. A shared archive and one hash mean every machine reconstructs the same bytes &mdash; no &ldquo;works on my node.&rdquo;</p>
+        </article>
+        <article class="card">
+          <span class="feature__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg></span>
+          <h3>Shipping models &amp; data</h3>
+          <p>Move datasets and model weights as one verifiable, repairable object with integrity built in, not bolted on in a sidecar.</p>
+        </article>
+      </div>
+      <h3 id="agent-access">Mount it in your agent</h3>
+      <div class="termwin">
+        <div class="termbar"><span class="term-dot r"></span><span class="term-dot y"></span><span class="term-dot g"></span><span class="term-title">bash</span></div>
+<pre class="termbody"><span class="c-prompt">$</span> <span class="c-cmd">halo mcp notes.halo</span>   <span class="c-dim"># read-only MCP server over stdio</span></pre>
+      </div>
+      <p>Point Claude Code, Codex, or any MCP client at the archive: <code>search</code> and <code>grep</code> locate content, and <code>read_file</code> returns hash-checked line ranges with <code>span_sha256</code> and <code>halo:///path#La-Lb</code> citations. Set <code>HALO_MCP_MAX_DECODE_BYTES</code> to bound decoding; a small read can require a whole solid group. Nothing is extracted to disk. <a href="results.html#agents">Capability sources and limits.</a></p>
+    </section>
+
+    <section class="section grid2" aria-label="Go deeper">
+      <article class="card">
+        <p class="kicker">For the technically curious</p>
+        <h2 class="card__h2">How it actually works.</h2>
+        <p>Typed codec lanes, an integer-only neural lane with local determinism evidence, in-archive indexes, and Merkle receipts &mdash; measured tradeoffs rather than a claim of cross-hardware proof.</p>
+        <div class="actions">
+          <a class="button secondary" href="how-it-works.html">How it works</a>
+          <a class="button secondary" href="reproduce.html">Reproduce it</a>
+        </div>
+      </article>
+      <article class="card">
+        <p class="kicker">Honest by design</p>
+        <h2 class="card__h2">What's proven, and what isn't.</h2>
+        <p>HALO is an alpha. Results are scoped to pinned benchmark corpora and a pinned model; cross-hardware determinism is reproducible but not yet independently proven; and HALO stores file contents, not full filesystem metadata. We publish what failed alongside what worked.</p>
+        <div class="actions">
+          <a class="button secondary" href="results.html">Results &amp; limitations</a>
+        </div>
+      </article>
+    </section>
+
+    <section class="section callout">
+      <strong>Where the project lives.</strong> The paper and reproducible artifacts are archived on Zenodo. Code, issues, and discussion go live when the public repository URL is final.
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>HALO &middot; public alpha &middot; MIT</span>
+    <a href="reproduce.html">Reproduction</a>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,736 @@
+{
+ "corpus": "enwik8_100k (first 100,000 bytes of enwik8)",
+ "corpus_sha256": "581bee9758c531de3795885a1adb331b9c51bfdeefd9a63407815479e22a9072",
+ "passage_plan": "tools/hsem/passages.py TARGET=800 MAX=1600 HARD=4000 TAIL=200",
+ "passage_count": 101,
+ "passage_ranges": [
+  [
+   0,
+   839
+  ],
+  [
+   839,
+   1644
+  ],
+  [
+   1644,
+   2477
+  ],
+  [
+   2477,
+   3280
+  ],
+  [
+   3280,
+   4123
+  ],
+  [
+   4123,
+   4903
+  ],
+  [
+   4903,
+   6075
+  ],
+  [
+   6075,
+   7133
+  ],
+  [
+   7133,
+   8423
+  ],
+  [
+   8423,
+   9393
+  ],
+  [
+   9393,
+   10755
+  ],
+  [
+   10755,
+   12056
+  ],
+  [
+   12056,
+   12930
+  ],
+  [
+   12930,
+   13756
+  ],
+  [
+   13756,
+   14979
+  ],
+  [
+   14979,
+   16398
+  ],
+  [
+   16398,
+   17804
+  ],
+  [
+   17804,
+   18612
+  ],
+  [
+   18612,
+   19782
+  ],
+  [
+   19782,
+   20779
+  ],
+  [
+   20779,
+   21794
+  ],
+  [
+   21794,
+   22741
+  ],
+  [
+   22741,
+   23808
+  ],
+  [
+   23808,
+   24860
+  ],
+  [
+   24860,
+   26254
+  ],
+  [
+   26254,
+   27141
+  ],
+  [
+   27141,
+   28057
+  ],
+  [
+   28057,
+   28921
+  ],
+  [
+   28921,
+   29959
+  ],
+  [
+   29959,
+   31211
+  ],
+  [
+   31211,
+   32250
+  ],
+  [
+   32250,
+   33124
+  ],
+  [
+   33124,
+   34101
+  ],
+  [
+   34101,
+   35573
+  ],
+  [
+   35573,
+   36928
+  ],
+  [
+   36928,
+   37924
+  ],
+  [
+   37924,
+   38479
+  ],
+  [
+   38479,
+   39665
+  ],
+  [
+   39665,
+   40731
+  ],
+  [
+   40731,
+   41608
+  ],
+  [
+   41608,
+   41983
+  ],
+  [
+   41983,
+   43284
+  ],
+  [
+   43284,
+   44327
+  ],
+  [
+   44327,
+   45059
+  ],
+  [
+   45059,
+   46269
+  ],
+  [
+   46269,
+   47030
+  ],
+  [
+   47030,
+   48035
+  ],
+  [
+   48035,
+   49213
+  ],
+  [
+   49213,
+   50282
+  ],
+  [
+   50282,
+   51665
+  ],
+  [
+   51665,
+   52552
+  ],
+  [
+   52552,
+   53208
+  ],
+  [
+   53208,
+   54253
+  ],
+  [
+   54253,
+   55153
+  ],
+  [
+   55153,
+   56739
+  ],
+  [
+   56739,
+   57990
+  ],
+  [
+   57990,
+   58867
+  ],
+  [
+   58867,
+   59692
+  ],
+  [
+   59692,
+   60524
+  ],
+  [
+   60524,
+   61373
+  ],
+  [
+   61373,
+   62200
+  ],
+  [
+   62200,
+   63021
+  ],
+  [
+   63021,
+   63832
+  ],
+  [
+   63832,
+   64642
+  ],
+  [
+   64642,
+   65446
+  ],
+  [
+   65446,
+   66261
+  ],
+  [
+   66261,
+   67061
+  ],
+  [
+   67061,
+   67868
+  ],
+  [
+   67868,
+   68700
+  ],
+  [
+   68700,
+   69491
+  ],
+  [
+   69491,
+   70332
+  ],
+  [
+   70332,
+   71209
+  ],
+  [
+   71209,
+   72047
+  ],
+  [
+   72047,
+   72863
+  ],
+  [
+   72863,
+   73841
+  ],
+  [
+   73841,
+   74704
+  ],
+  [
+   74704,
+   75563
+  ],
+  [
+   75563,
+   76758
+  ],
+  [
+   76758,
+   77698
+  ],
+  [
+   77698,
+   79085
+  ],
+  [
+   79085,
+   79768
+  ],
+  [
+   79768,
+   80932
+  ],
+  [
+   80932,
+   82519
+  ],
+  [
+   82519,
+   83831
+  ],
+  [
+   83831,
+   85228
+  ],
+  [
+   85228,
+   86387
+  ],
+  [
+   86387,
+   87400
+  ],
+  [
+   87400,
+   88298
+  ],
+  [
+   88298,
+   89110
+  ],
+  [
+   89110,
+   89968
+  ],
+  [
+   89968,
+   90951
+  ],
+  [
+   90951,
+   91868
+  ],
+  [
+   91868,
+   92818
+  ],
+  [
+   92818,
+   93577
+  ],
+  [
+   93577,
+   94478
+  ],
+  [
+   94478,
+   95614
+  ],
+  [
+   95614,
+   96691
+  ],
+  [
+   96691,
+   97707
+  ],
+  [
+   97707,
+   98632
+  ],
+  [
+   98632,
+   99710
+  ],
+  [
+   99710,
+   100000
+  ]
+ ],
+ "queries": [
+  {
+   "cls": "exact",
+   "text": "Makhnovshchina",
+   "relevant": [
+    25
+   ],
+   "id": "q01"
+  },
+  {
+   "cls": "exact",
+   "text": "Dielo Truda",
+   "relevant": [
+    27
+   ],
+   "id": "q02"
+  },
+  {
+   "cls": "exact",
+   "text": "Quiet Rumors",
+   "relevant": [
+    35
+   ],
+   "id": "q03"
+  },
+  {
+   "cls": "exact",
+   "text": "Le Libertaire",
+   "relevant": [
+    18
+   ],
+   "id": "q04"
+  },
+  {
+   "cls": "exact",
+   "text": "299.00",
+   "relevant": [
+    88
+   ],
+   "id": "q05"
+  },
+  {
+   "cls": "exact",
+   "text": "Reclaim the Streets",
+   "relevant": [
+    39
+   ],
+   "id": "q06"
+  },
+  {
+   "cls": "exact",
+   "text": "echolalia",
+   "relevant": [
+    82
+   ],
+   "id": "q07"
+  },
+  {
+   "cls": "exact",
+   "text": "Nouveaux voyages",
+   "relevant": [
+    10
+   ],
+   "id": "q08"
+  },
+  {
+   "cls": "exact",
+   "text": "Dynamost",
+   "relevant": [
+    20
+   ],
+   "id": "q09"
+  },
+  {
+   "cls": "exact",
+   "text": "Starhawk",
+   "relevant": [
+    33
+   ],
+   "id": "q10"
+  },
+  {
+   "cls": "exact",
+   "text": "Plekhanov",
+   "relevant": [
+    53
+   ],
+   "id": "q11"
+  },
+  {
+   "cls": "exact",
+   "text": "Leo Kanner",
+   "relevant": [
+    73,
+    75
+   ],
+   "id": "q12"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Who first adopted the self-description of someone opposed to rulers, in a book answering what ownership is?",
+   "relevant": [
+    11,
+    12
+   ],
+   "id": "q13"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Workers laying down their tools together to topple the existing order",
+   "relevant": [
+    22,
+    23
+   ],
+   "id": "q14"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Individual acts of bloodshed meant to spark popular revolt in the late 1800s",
+   "relevant": [
+    20,
+    21
+   ],
+   "id": "q15"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "A faith-based tradition that treats the Gospel's teachings as incompatible with earthly governments",
+   "relevant": [
+    31,
+    32
+   ],
+   "id": "q16"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Rock bands whose lyrics promote a rebellious lack-of-rulers worldview",
+   "relevant": [
+    56
+   ],
+   "id": "q17"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Rejecting factory-based modern society and wanting to live like early foragers",
+   "relevant": [
+    38,
+    39
+   ],
+   "id": "q18"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Playing back what one has heard, over and over, as a speech characteristic",
+   "relevant": [
+    82
+   ],
+   "id": "q19"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Kids who wave their limbs or line up toys for hours",
+   "relevant": [
+    84
+   ],
+   "id": "q20"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Is the surge in reported cases real or an artefact of changed detection?",
+   "relevant": [
+    96,
+    97
+   ],
+   "id": "q21"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "The official psychiatric handbook's checklist for the condition",
+   "relevant": [
+    88,
+    89,
+    90
+   ],
+   "id": "q22"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Why the first international federation of labour broke apart in the early 1870s",
+   "relevant": [
+    16,
+    17
+   ],
+   "id": "q23"
+  },
+  {
+   "cls": "paraphrase",
+   "text": "Women's liberation thinkers within the movement against rulers",
+   "relevant": [
+    33,
+    34,
+    35
+   ],
+   "id": "q24"
+  },
+  {
+   "cls": "conceptual",
+   "text": "arguments that a society without government is impractical or naive",
+   "relevant": [
+    51,
+    52,
+    53,
+    54
+   ],
+   "id": "q25"
+  },
+  {
+   "cls": "conceptual",
+   "text": "the rivalry between statist and anti-statist currents of the left",
+   "relevant": [
+    16,
+    17,
+    26
+   ],
+   "id": "q26"
+  },
+  {
+   "cls": "conceptual",
+   "text": "ancient and early-modern precursors of the idea that rulers are unnecessary",
+   "relevant": [
+    7,
+    8,
+    9,
+    10
+   ],
+   "id": "q27"
+  },
+  {
+   "cls": "conceptual",
+   "text": "how markets and private ownership figure in stateless political thought",
+   "relevant": [
+    14,
+    15,
+    36,
+    37
+   ],
+   "id": "q28"
+  },
+  {
+   "cls": "conceptual",
+   "text": "relationship between technology, networks and abandoning ownership claims",
+   "relevant": [
+    48
+   ],
+   "id": "q29"
+  },
+  {
+   "cls": "conceptual",
+   "text": "the debate over whether a developmental condition should be cured or accepted",
+   "relevant": [
+    72,
+    100
+   ],
+   "id": "q30"
+  },
+  {
+   "cls": "conceptual",
+   "text": "how people with this condition interact socially and understand other minds",
+   "relevant": [
+    77,
+    78
+   ],
+   "id": "q31"
+  },
+  {
+   "cls": "conceptual",
+   "text": "possible origins of the disorder: genes versus environment",
+   "relevant": [
+    70
+   ],
+   "id": "q32"
+  },
+  {
+   "cls": "conceptual",
+   "text": "difficulties and supports for affected pupils in school",
+   "relevant": [
+    85,
+    86,
+    87
+   ],
+   "id": "q33"
+  },
+  {
+   "cls": "conceptual",
+   "text": "is it one disorder or a range of related conditions of differing ability levels",
+   "relevant": [
+    91,
+    92,
+    93,
+    94,
+    95
+   ],
+   "id": "q34"
+  },
+  {
+   "cls": "conceptual",
+   "text": "how sensory perception differs, for example with noise",
+   "relevant": [
+    76,
+    79,
+    80
+   ],
+   "id": "q35"
+  },
+  {
+   "cls": "conceptual",
+   "text": "the movement's stance on war and non-violence",
+   "relevant": [
+    21,
+    49
+   ],
+   "id": "q36"
+  }
+ ]
+}

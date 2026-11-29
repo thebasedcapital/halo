@@ -1,0 +1,507 @@
+
+\documentclass[10pt,twocolumn]{article}
+\usepackage[a4paper,margin=0.68in,columnsep=0.24in]{geometry}
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{DejaVu Sans Mono}[Scale=0.82]
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,array,tabularx,makecell}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.1ex plus .4ex minus .2ex}{0.7ex plus .2ex}
+\titlespacing*{\subsection}{0pt}{0.9ex plus .3ex minus .2ex}{0.5ex plus .2ex}
+\setlist{nosep,leftmargin=*}
+\setlength{\parindent}{0.9em}
+\setlength{\parskip}{0pt}
+\captionsetup{belowskip=2pt,aboveskip=4pt}
+\newcommand{\seqhash}[1]{{\ttfamily\seqsplit{#1}}}
+\newcommand{\tightlist}{}
+\newcommand{\artifactnote}[1]{\begin{center}\fbox{\begin{minipage}{0.94\linewidth}\small #1\end{minipage}}\end{center}}
+\graphicspath{{figures/}}
+\begin{document}
+\twocolumn[\begin{@twocolumnfalse}
+\begin{center}
+{\LARGE\bfseries HALO: The Archive as a Live Object\par}
+\vspace{0.35em}
+{\large An AI-native container with typed codec lanes, in-place query,\\ and machine-checkable exactness\par}
+\vspace{0.6em}
+{\normalsize Bhavesh B\\ Draft: 2026-07-09}
+\end{center}
+\artifactnote{\textbf{Status of claims.} Every experimental number in this paper is reproduced from committed repository verdict files (Appendix~A), each naming its corpus, commands, and hashes. Results that \emph{failed} are reported in Section~\ref{sec:falsified} with the same precision as results that passed. Properties not yet established are stated as limitations, not implied.}
+\begin{abstract}\small
+The consumer of an archive is no longer a person with a terminal; it is a program---a retrieval pipeline, an agent, a build system---that reads storage far more often than it writes it. Yet the dominant archive contract is still \texttt{tar} composed with a stream compressor: to ask an archive anything, decompress everything; to trust it, re-hash everything; to survive one flipped bit, hope. This paper presents HALO, an archive architecture designed around the opposite contract: the packed object stays \emph{live}. HALO routes each data class to a typed codec lane that must reproduce input bytes exactly---a neural arithmetic-coding lane for text (backed by a bit-exact integer LLM profile, specified in a companion paper), a quant-lane splitter for model weights, structural transforms for images, and classical coders where nothing better survives measurement. Around the lanes, the container carries postings and semantic indexes, per-lane exactness receipts, and recovery parity as first-class sections.
+
+The result is an archive that beats the classical stack where each profile aims: a 3.2 MB docs corpus packs to 12{,}736 B versus 13{,}572 B for \texttt{tar.xz\ -9e} while \emph{also} beating it on wall-clock at 10--100 Mbps; a versioned 720-file tree packs to 66{,}616 B versus 70{,}240 B; a pinned 100 kB enwik8 slice packs to 16{,}463 B versus 33{,}016 B (2.0055$\times$); a 1.97 GB GGUF model compresses 60.9 MB below the best of seven classical tools; and an indexed archive of a 130.7 MB corpus answers full-text queries in 9.4 ms while reading 0.84\% of its bytes. Capabilities are priced, not bundled: the all-enabled build (index + parity + receipts) measures 405{,}801 B against the 66{,}616 B size-profile archive of the same tree---the index dominates small archives---so HALO claims smallest, queryable, and repairable \emph{per profile}, never all at once. Exactness is machine-checkable (sha256-merkle receipts), injected corruption is localized and repaired where \texttt{tar.xz} simply dies, and archive-level sync delivers a verified archive endpoint (\texttt{rsync} and whole-solid retransmission both move fewer wire bytes on the measured delta). We also report what failed---donor-delta routing, semantic-retrieval coding, an early metadata design that lost a benchmark by 29{,}799 B---because an architecture is defined as much by the designs its benchmarks rejected as by those that survived.
+\end{abstract}
+\vspace{0.7em}
+\end{@twocolumnfalse}]
+
+\section{Introduction}\label{sec:intro}
+
+Archive formats encode an assumption about who reads them. \texttt{tar} (1979) assumes a human restoring files to a filesystem; \texttt{zip} assumes floppy disks; \texttt{tar.xz} assumes bandwidth is precious and CPU is cheap. All of them share one deeper assumption: the archive is \emph{dead} between write and restore. It cannot be asked a question. It cannot prove what it contains. It cannot survive damage. Every downstream capability---search, verification, dedup, delta transfer---must be rebuilt outside the format, usually by extracting everything.
+
+That assumption no longer matches the workload. The heaviest readers of stored corpora today are programs: retrieval-augmented systems that want ``which chunks mention this identifier'' answered in milliseconds; agents that navigate repository snapshots; CI systems that verify artifact integrity; fleets that ship model weights measured in gigabytes. For these consumers a classical archive is a brick---maximally compressed, minimally useful. The industry's usual answer is to give up on the archive and build a database beside it (an index here, a manifest there, checksums in a sidecar), at which point the archive format itself has abdicated.
+
+HALO is designed on the opposite premise: \emph{the archive should be the database}. Concretely, we define an AI-native archive by four properties, each of which this paper demonstrates with pinned, byte-exact measurements:
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Typed lanes, earned by measurement} (Sections~\ref{sec:arch}--\ref{sec:lanes}). Different bytes carry different structure. HALO routes text to a neural arithmetic coder, GGUF weights to a stream separator, images to reversible structural transforms, and everything else to classical coders---and each lane exists only because a benchmark showed it beating the classical alternative on its data class. Where measurement said otherwise, the lane was deleted (Section~\ref{sec:falsified}).
+\item
+  \textbf{Query without extraction} (Section~\ref{sec:query}). An indexed archive answers lexical queries by touching footer + postings + manifest slices only: 24{,}525 B of a 2{,}929{,}024 B archive (0.837\%) at 9.4 ms, against a measured absent-term floor of 0.800\%. A committed semantic side-index reaches 0.92 recall@10 at 0.80 ms/query in pure integer bytes.
+\item
+  \textbf{Machine-checkable exactness} (Section~\ref{sec:integrity}). Byte-exactness is not a promise in a README; it is a per-lane receipt (\texttt{sha256-merkle-l4-exact}) stored in the container and surfaced by a \texttt{contract} command. A lane that cannot produce the receipt does not ship---a semantic PNG recompressor was rejected on exactly this rule.
+\item
+  \textbf{Survivability and mobility} (Section~\ref{sec:integrity}). Parity sections localize and repair injected corruption that makes the equivalent \texttt{tar.xz} unreadable; archive-level sync reconstructs a new version from an old one plus 17.4\% of the chunked whole-archive transfer---priced in Section~\ref{sec:integrity} against \texttt{rsync} and against re-sending the solid archive whole, both of which move fewer bytes on the measured delta.
+\end{enumerate}
+
+None of this is free, and the paper's discipline is to price everything. The neural lane's decoder is a specification, not a binary---the container header pins the model file by sha256 and a \texttt{det\_spec\_version}, and the companion HDET1 paper specifies the zero-float integer inference profile that makes neural decoding reproducible across compilers and hardware. Its cost is throughput (33.5 tok/s pack on the headline run), and we report it. The container's metadata is a budget line with its own war story: HALO's first versioned-tree benchmark \emph{lost} to \texttt{tar.xz\ -9e} by 29{,}799 B because 36{,}707 B of JSON manifest rode along with a 65{,}124 B payload; the fix was a binary manifest and a slim footer---1{,}412 B of total overhead---which flipped the benchmark to a 3{,}624 B win (Section~\ref{sec:metadata}). Where a classical tool remains better, the paper says so plainly: \texttt{rsync} still moves fewer wire bytes than HALO's archive sync on the measured tree delta.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig1-hero.pdf}
+\caption{HALO against classical compressors on the pinned benchmarks. Left: complete-archive size on the 3.2 MB docs corpus (B4). Middle: enwik8\_100k, where the deterministic neural lane is 2.0055$\times$ smaller than the best classical stream (B10). Right: roundtrip wall-clock (pack + 10 Mbps transfer + unpack) on the docs corpus (B6). All HALO archives unpack byte-exactly.}
+\label{fig:hero}
+\end{figure*}
+
+\section{Design principles}\label{sec:principles}
+
+Five rules generate every design decision in HALO; the rest of the paper is their consequences.
+
+\textbf{P1: Byte-exact or it does not ship.} Every lane must reproduce input bytes exactly and prove it with hashes recorded in the container. This rule has teeth: a semantic PNG recompressor developed for the image lane compressed well but could not guarantee byte-identical re-serialization of the original file, and was rejected with the verdict ``promising semantic codec, not byte-exact original PNG archive'' (Section~\ref{sec:images}). An archive that returns equivalent-but-different bytes is not an archive.
+
+\textbf{P2: Structure is earned by measurement, on pinned corpora.} Every lane, transform, and index exists because a committed benchmark showed it winning on its data class against honest classical baselines (\texttt{tar.xz\ -9e}, \texttt{zstd\ -19}, \texttt{7z\ -mx=9}, \texttt{rsync}); every failed design is retained as a negative-results record (Section~\ref{sec:falsified}). Corpora are pinned by sha256 in \texttt{benchmarks/corpora/PINNED.json}; numbers not restated against pinned corpora are treated as historical.
+
+\textbf{P3: The archive names its own decoder.} The header carries content hashes, codec identifiers, the neural model's sha256, and \texttt{det\_spec\_version}. Given the archive and the public specifications, a conforming reader needs no out-of-band knowledge---in contrast to neural compressors that require ``the same GPU and program versions'' as an unstated dependency.
+
+\textbf{P4: Metadata is a budget line.} Container conveniences (manifests, per-file hashes, indexes) are paid for in bytes that compete directly with the payload's compression win. HALO treats every metadata section as optional, encoded, and accounted---Section~\ref{sec:metadata} shows this rule being learned the hard way.
+
+\textbf{P5: Honesty is an output.} Verdict files record failures, regressions, and caveats with the same precision as wins. This paper inherits that discipline: Section~\ref{sec:falsified} is not an ablation garnish; it is the record of the search process that produced the architecture.
+
+\section{Architecture}\label{sec:arch}
+
+A \texttt{.halo} file is a sectioned container (Figure~\ref{fig:arch}): a fixed 64 B header with format magic and pins; a chunk store holding lane-encoded payloads (content-defined chunks, or a single solid chunk when the whole-corpus selector fires); a binary file manifest (MAN2) mapping paths to chunk ranges; optional postings (HIDX2) and semantic (HRR) index sections; per-lane contract receipts; optional recovery parity; and a slim footer that locates everything. Sections are independently addressable---the property Section~\ref{sec:query} exploits---and optional sections cost nothing when omitted.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize\sffamily,
+  box/.style={draw=black!70, rounded corners=1.5pt, align=center, inner sep=3.5pt},
+  input/.style={box, fill=black!8, minimum width=24mm, minimum height=7mm},
+  lane/.style={box, fill=black!4, minimum width=72mm, minimum height=9.5mm, align=left},
+  arr/.style={-{Stealth[length=1.8mm]}, black!70, semithick}
+]
+\node[input] (in1) {text \& source};
+\node[input, below=2.5mm of in1] (in2) {GGUF weights};
+\node[input, below=2.5mm of in2] (in3) {images};
+\node[input, below=2.5mm of in3] (in4) {datasets \& other};
+\node[box, fill=black!12, minimum width=9mm, minimum height=42mm]
+  (router) at ($(in2.east)!0.5!(in3.east) + (13mm,0)$) {\rotatebox{90}{content router}};
+\node[lane, anchor=west] (l1) at ($(router.east)+(11mm,15.4mm)$)
+  {\textbf{neural text lane} \scriptsize(HDET1 companion spec)\\[-1pt]\scriptsize BPE $\to$ integer LLM $\to$ arithmetic coder $\to$ HLN6 blob};
+\node[lane, below=2.5mm of l1.south west, anchor=north west] (l2)
+  {\textbf{weight lane}\\[-1pt]\scriptsize GGUF parse $\to$ quant-lane split (scales / payloads) $\to$ zstd, byte-exact reassembly};
+\node[lane, below=2.5mm of l2.south west, anchor=north west] (l3)
+  {\textbf{image lane}\\[-1pt]\scriptsize header probe (PNG/JPEG/GIF/WebP/PNM) $\to$ compact frame / planar delta $\to$ xz};
+\node[lane, below=2.5mm of l3.south west, anchor=north west] (l4)
+  {\textbf{classical lane}\\[-1pt]\scriptsize csv-column / solid xz / zlib / zstd / raw --- smallest verified stream wins};
+\node[box, fill=black!8, minimum width=31mm, minimum height=44mm, align=center]
+  (cont) at ($(l2.east)!0.5!(l3.east) + (21mm,0)$)
+  {\textbf{.halo container}\\[2pt]\scriptsize header 64 B + sha256 pins\\ \texttt{det\_spec\_version}\\[2pt] solid / CDC chunk store\\[2pt] MAN2 binary manifest\\[2pt] HIDX2 postings + HRR index\\[2pt] contract receipts\\ (sha256-merkle, per-lane)\\[2pt] recovery parity\\[2pt] slim footer (HZM3)};
+\foreach \i in {in1,in2,in3,in4} \draw[arr] (\i.east) -- (\i.east -| router.west);
+\foreach \l in {l1,l2,l3,l4} \draw[arr] (router.east |- \l.west) -- (\l.west);
+\foreach \l in {l1,l2,l3,l4} \draw[arr] (\l.east) -- (\l.east -| cont.west);
+\node[box, densely dashed, fill=white, minimum width=60mm, minimum height=6.5mm, below=3mm of l4.south west, anchor=north west, xshift=-24mm] (dec)
+  {\scriptsize decode: byte-exact unpack, every receipt re-verified};
+\draw[arr, densely dashed] (cont.south) |- (dec.east);
+\draw[arr, densely dashed] (dec.west) -| ($(in4.south)+(0,-1mm)$);
+\node[box, densely dashed, fill=white, align=center, anchor=south west] at ($(cont.north east)+(-27mm,3mm)$) (query)
+  {\scriptsize query / verify / repair / sync:\\[-2pt]\scriptsize operate on sections in place};
+\draw[arr, densely dashed] (query.south) -- (query.south |- cont.north);
+\end{tikzpicture}}
+\caption{HALO architecture. The router assigns each chunk to a typed lane; every lane must reproduce its input byte-exactly against sha256 receipts. Container sections are independently addressable, so query, verification, repair, and sync operate on the packed object in place.}
+\label{fig:arch}
+\end{figure*}
+
+Two structural decisions matter more than any codec. First, \emph{whole-corpus solid selection}: for corpora dominated by cross-file redundancy (versioned trees, doc sets), the packer stores one solid xz stream plus a compact manifest instead of per-file chunks---this is what lets a 720-file tree carry only 1{,}412 B of container overhead (Section~\ref{sec:metadata}). Second, \emph{sectioned independence}: postings, receipts, and parity are sections beside the payload, not wrappers around it, so a reader can consult one without touching the others. Everything in Section~\ref{sec:live} follows from this.
+
+\section{The typed lanes, measured}\label{sec:lanes}
+
+Each lane is presented with its claim, its evidence, and its cost. All results are byte-exact roundtrips with verification receipts; artifact paths are in Appendix~A.
+
+\subsection{Text: the neural lane}\label{sec:text}
+
+Prose and source code carry deep conditional structure, and language-model arithmetic coding is the strongest known way to exploit it. The lane tokenizes text (byte-level BPE), runs a pinned LLM to obtain per-token distributions, and arithmetic-codes tokens against exact \(2^{18}\)-total frequency tables into HLN6 blobs. What makes this an \emph{archive} lane rather than a demo is determinism: the decode path is a zero-float integer inference profile (HDET1, companion paper) whose archives decode byte-identically across gcc \texttt{-O0}/\texttt{-O2}/\texttt{-O3\ -ffast-math}/UBSan builds, with the model pinned by sha256 in the header.
+
+The pin is enforced at decode, not merely recorded: \texttt{pack} streams a SHA-256 over the model file into the 64\,B container header and the metadata, and \texttt{unpack} re-hashes the model at the recorded path and refuses to decode a neural archive against any other file. Decoding the SmolLM2-135M Q8\_0 archive against its Q4\_K\_M sibling is rejected with \texttt{decoder model hash mismatch: archive pins sha256 5a139571\ldots}, while the pinned model roundtrips byte-exactly---P3 as a demonstrated behavior, not an assertion.
+
+Evidence, on pinned corpora: a real \texttt{llm-ac-det} archive of \texttt{enwik8\_100k} (100{,}000 B, sha256-pinned) is \textbf{16{,}463 B versus 33{,}016 B for \texttt{xz\ -9e}}---2.0055$\times$ smaller, unpacked byte-exactly (archive sha256 recorded in the verdict). On a bounded 3-file source-code slice (14{,}231 B), the complete neural archive is 4{,}104 B versus 5{,}524 B for \texttt{tar.xz}. The cost is honest and large: the headline run packed at 33.54 tok/s and unpacked at 9.72 tok/s (772 s / 2{,}664 s wall) with four threads; subsequent AVX-512 VNNI kernels reach 56.2/49.1 tok/s bit-identically on the companion paper's block protocol. The lane is reserved for data where the ratio pays for the compute, and full source-tree-scale neural packing remains an open item (Section~\ref{sec:limits}).
+
+\subsection{Weights: split the streams, don't model them}\label{sec:weights}
+
+Quantized model weights are the worst possible input for a learned compressor: the payload bits are near-uniform. Measured on the SmolLM2 Q4\_K\_M file, the q5\_0 quantized-payload stream carries 7.97 bits/byte of empirical entropy (zstd recovers 0.02\% on it); q8\_0 carries 7.47. But a GGUF file interleaves those payloads with highly regular structure---fp16 block scales, f32 norm tensors, metadata, alignment---so the weight lane's transform is a pure permutation: parse the container, split every tensor's blocks into per-type scale and payload lanes (272 tensors $\to$ 9{,}406 lanes over 414 streams on the small pin), compress each lane classically, and record a manifest sufficient to reassemble the file bit for bit.
+
+\begin{table*}[t]
+\small
+\centering
+\caption{Weight-lane results: real \texttt{.halo} containers versus the best of the installed classical matrix (zstd -19, gzip -9, zip -9, rar -m5, xz -9e, 7z -mx=9 solid, bzip2 -9 where available). All rows verify byte-exactly. The LoRA row summarizes eight public safetensors adapters, all eight of which beat their best classical baseline.}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+input & raw & best classical & HALO & margin \\
+\midrule
+SmolLM2-135M Q4\_K\_M (GGUF) & 105,454,432 B & zstd -19: 101,902,308 B & \textbf{99,548,880 B} & 2,353,428 B \\
+Qwen3.5-9B Q1\_0 (GGUF) & 1,965,516,800 B & zstd -19: 1,940,474,280 B & \textbf{1,879,605,238 B} & 60,869,042 B \\
+whisper-tiny LoRA (safetensors) & --- & 7z: 274,422 B & \textbf{252,992 B} & 21,430 B \\
+8 public LoRA adapters & --- & per-file best & \textbf{8/8 smaller} & --- \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+The margins (2.4--3.2\% on GGUF) are bounded by the entropy floor and are reported as such---the committed verdict claims a win over the best measured classical baseline, not world-best weight compression. Decode is cheap where it matters: the 1.97 GB container unpacks in 31.7 s (pack 528.6 s), while \texttt{xz\ -9e} spends 1{,}035.8 s producing a \emph{larger} file than zstd on this data.
+
+\subsection{Images: structure where it exists, honesty where it doesn't}\label{sec:images}
+
+Already-compressed image formats leave little entropy behind, and the tempting failure mode---re-encode pixels, return equivalent-but-different bytes---is prohibited by P1. The lane's router is a header probe (media type, format, dimensions from leading bytes; no pixel decoding), and its transforms are reversible byte-level operations. On an 8-file mixed corpus (PNG/GIF/WebP/PNM, 14{,}547 B) the archive is 10{,}271 B versus 10{,}356 B for \texttt{tar.xz\ -9}---an honest, thin win. The interesting case is versioned images: sixteen revisions of raw PPM files (3{,}145{,}968 B) differing by small edits collapse under a planar per-channel delta against the prior version to \textbf{4{,}312 B versus 743{,}368 B for \texttt{tar.xz\ -9e}}---172$\times$ smaller, because the delta exposes cross-file redundancy that a solid compressor's window treats as noise. The rejected semantic PNG codec (P1) is retained in the negative-results record.
+
+\subsection{Datasets and the classical floor}\label{sec:datasets}
+
+Structured data gets structural treatment where measurement supports it: a 17{,}493{,}863 B MEG-metadata corpus (CSV/TSV-heavy) packs to \textbf{549{,}236 B versus 692{,}199 B for \texttt{tar.zstd\ -19}} and 779{,}320 B for \texttt{tar.xz} using a csv-column transform plus xz, with a 9{,}893 B postings index included and content queries answered in place (Section~\ref{sec:query}). When no structural claim survives, the classical lane stores whichever of zlib/xz/zstd/raw verifies smallest---the container never forces a clever transform where a boring one wins.
+
+\subsection{The metadata war: how B3 was lost and won}\label{sec:metadata}
+
+Principle P4 was learned, not assumed, and the record is instructive enough to present as a result (Figure~\ref{fig:metadata}). On the pinned 720-file versioned tree (5{,}224{,}797 B), HALO's solid payload was competitive from the start: 65{,}124 B against \texttt{tar.xz\ -9e}'s 70{,}240 B whole-archive bar. The archive still \emph{lost} at 101{,}911 B, because 36{,}707 B of zlib-compressed JSON manifest rode along---720 rows of paths, sizes, per-file sha256 strings, and offsets, of which the hash strings alone cost 29{,}094 B compressed. The fix was structural, not heroic: MAN2, a binary file table (sorted path order equals solid order, so no permutation table; per-file hashes optional, off by default, with integrity preserved by the solid-chunk sha256 + Merkle receipt), plus a slim binary footer. Total container overhead fell from 36{,}787 B to \textbf{1{,}412 B} (MAN2 1{,}168 B + footer metadata 244 B), and the archive landed at \textbf{66{,}616 B---3{,}624 B under the bar}, byte-exact, with verify at 0.49 s. The docs corpus followed the same arc (18{,}397 B $\to$ 12{,}736 B against a 13{,}572 B bar). The lesson generalizes: in small-archive regimes, metadata is not bookkeeping---it is a codec, and it must be designed like one.
+
+\begin{figure*}[t]
+\centering
+\resizebox{0.92\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize\sffamily]
+% scale: 0.00011 cm per byte -> 65,124=7.164  70,240=7.726  66,616=7.328  101,911=11.210
+\node[anchor=east] at (-0.15, 0) {legacy HALO};
+\fill[black!25] (0,-0.28) rectangle (7.164,0.28);
+\fill[red!55] (7.164,-0.28) rectangle (11.210,0.28);
+\node[anchor=west] at (11.33,0) {101,911 B \scriptsize(36,787 B metadata)};
+\node[anchor=east] at (-0.15, -1.0) {\texttt{tar.xz -9e}};
+\fill[black!45] (0,-1.28) rectangle (7.726,-0.72);
+\node[anchor=west] at (7.85,-1.0) {70,240 B \scriptsize(pass bar)};
+\node[anchor=east] at (-0.15, -2.0) {MAN2 + slim HALO};
+\fill[black!25] (0,-2.28) rectangle (7.164,-1.72);
+\fill[blue!60] (7.164,-2.28) rectangle (7.328,-1.72);
+\node[anchor=west] at (7.45,-2.0) {\textbf{66,616 B} \scriptsize(1,412 B overhead)};
+\draw[black!60, densely dashed] (7.726,-2.6) -- (7.726,0.75);
+\node[anchor=south, black!60] at (7.726,0.75) {\scriptsize pass bar};
+\node[anchor=west, black!70] at (0.05, -2.85) {\scriptsize gray = solid payload (65,124 B, unchanged); color = container overhead};
+\end{tikzpicture}}
+\caption{The B3 metadata war on the pinned 720-file versioned tree. The solid payload never changed; the archive went from losing by 29,799 B to winning by 3,624 B entirely by re-engineering metadata: 36,707 B of JSON manifest became a 1,168 B binary MAN2 section plus a 244 B slim footer.}
+\label{fig:metadata}
+\end{figure*}
+
+\section{The live object}\label{sec:live}
+
+Sections~\ref{sec:query}--\ref{sec:integrity} measure the capabilities that distinguish HALO from a compressor with good ratios: the packed object answers queries, proves its exactness, survives damage, and moves incrementally.
+
+\subsection{Query without extraction: the byte moat}\label{sec:query}
+
+The query engine is judged on an adversarial metric: \emph{bytes consulted per query}---every archive byte touched, including footer, postings, and manifest hydration. The design target is a ``byte moat'': answer lexical queries reading under 1\% of the archive.
+
+\begin{table*}[t]
+\small
+\centering
+\caption{Search without extraction (\texttt{halo\_container\_cli query}), measured as bytes consulted per query. The big-moat archive packs a 130.7 MB source corpus into 2.9 MB; queries answer from footer + postings + manifest slices. The small-moat corpus packs 9.8 MB into 344 KB --- 7.0$\times$ smaller than \texttt{zip -9}'s 2,413,366 B on the same tree, which answers no queries at all.}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+archive & raw corpus & archive size & query & latency & bytes consulted \\
+\midrule
+big moat & 130,668,780 B & 2,929,024 B & \texttt{"halo archive"} & 9.4 ms & \textbf{24,525 B = 0.837\%} \\
+big moat & & & selective term & 4.8 ms & 24,083 B = 0.822\% \\
+big moat & & & absent term (floor) & 4.9 ms & 23,423 B = 0.800\% \\
+small moat & 9,786,520 B & 344,367 B & \texttt{"halo archive"} & 4.3 ms & 7,605 B = 2.208\% \\
+MEG dataset & 17,493,863 B & 549,236 B & 3-hit content query & --- & answered in place \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+The floor row is the honest denominator: an absent term still costs 0.800\% (footer 10{,}121 B + postings 13{,}270 B + a 32 B manifest touch), so the moat is a property of section layout, not of lucky queries (Figure~\ref{fig:moat}). Queries return file paths with zero chunk decompression; the committed regression archive answers \texttt{"model hash mismatch"} with two paths in 4.0 ms, \texttt{extraction\_required:\ false}.
+
+\begin{figure*}[t]
+\centering
+\resizebox{0.92\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize\sffamily]
+% top bar: whole archive 2,929,024 B -> 14 cm; consulted 24,525 B -> 0.117 cm tail sliver
+\node[anchor=east] at (-0.2,0.3) {indexed archive};
+\node[anchor=east, black!60] at (-0.2,-0.12) {\scriptsize 2,929,024 B};
+\fill[black!20] (0,0) rectangle (13.883,0.6);
+\fill[blue!65] (13.883,0) rectangle (14.0,0.6);
+\node[black!70] at (6.94,0.3) {\scriptsize solid chunk store + MAN2 --- \textbf{never touched by query}};
+\draw[black!50, densely dotted] (13.883,0) -- (0,-0.85);
+\draw[black!50, densely dotted] (14.0,0) -- (14.0,-0.85);
+% bottom bar: 24,525 B -> 14 cm; postings 13,667 -> 7.802; manifest 737 -> 0.421; footer 10,121 -> 5.777
+\fill[blue!65] (0,-1.45) rectangle (7.802,-0.85);
+\fill[orange!75] (7.802,-1.45) rectangle (8.223,-0.85);
+\fill[blue!30] (8.223,-1.45) rectangle (14.0,-0.85);
+\node[white] at (3.9,-1.15) {\scriptsize postings (HIDX2) 13,667 B};
+\node[anchor=north, orange!50!black] at (8.0,-1.5) {\scriptsize manifest slice 737 B};
+\node[black!70] at (11.1,-1.15) {\scriptsize footer + trailing metadata 10,121 B};
+\node[anchor=west, black!80] at (0,-2.15) {\scriptsize bytes consulted by \texttt{"halo archive"}: \textbf{24,525 B = 0.837\%} of the archive, 9.4 ms; absent-term floor 23,423 B = 0.800\%};
+\end{tikzpicture}}
+\caption{The byte moat, to scale. Top: the 2.9 MB indexed archive of the 130.7 MB source corpus; the query path never touches the chunk store. Bottom: the touched 24,525 B magnified --- postings, a 737 B manifest slice, and the trailing footer. The moat is the section layout, not the query.}
+\label{fig:moat}
+\end{figure*}
+
+For similarity rather than exact terms, the HRR section stores fixed-width hyperdimensional chunk signatures queried by Hamming distance---chosen because a development probe showed sign-binarized Hamming matching float-cosine retrieval, so the committed index is pure integer bytes like everything else in the format. On the pinned 1 MB enwik8 slice (977 chunks; 256 held-out queries, 256 negatives), the hdc1024 variant reaches \textbf{0.922 recall@10 at 0.80 ms/query} with zero measured false-accepts at threshold, for a 129{,}028 B section; simhash256 gives 0.828 at 35{,}236 B; pq128x16 gives 0.734 at 15{,}948 B. One measured gap, stated plainly: the HRR-\emph{hydrated} end-to-end query path currently consults 36.9\% of the small-moat archive because result hydration through the full manifest dominates (the index itself contributes 3{,}980 B); semantic search inside the byte moat is an engineering item, not a design property.
+
+\subsection{Exactness, damage, and movement}\label{sec:integrity}
+
+\textbf{Receipts.} Every archive stores per-lane exactness receipts; \texttt{halo\ contract} surfaces them mechanically: \texttt{text=exact}, \texttt{metadata=preserved}, \texttt{binary=exact}, \texttt{receipt=sha256-merkle-l4-exact}. Downstream tools do not trust the archiver; they check the receipt. This is what makes P1 auditable rather than aspirational. The contract is scoped deliberately: \texttt{metadata=preserved} refers to HALO's declared filesystem contract---paths, file bytes, and directory structure. HALO is a byte-exact \emph{content bundle} by design: symlinks are rejected at pack time, and POSIX modes, ownership, timestamps, hard links, and extended attributes are not recorded (Section~\ref{sec:limits}). The consumers HALO targets---retrieval pipelines, agents, CI---read content, not filesystem state.
+
+\textbf{Provenance.} Merkle receipts prove an archive is \emph{intact}; they say nothing about who produced it. \texttt{halo\ sign} closes that gap with Ed25519: it signs the canonical metadata bytes (the metadata with \texttt{integrity.signatures} excluded) and embeds the signature, the DER-encoded public key, the key's sha256 fingerprint, and the signed digest into the archive itself, reporting \texttt{signature\_count}, \texttt{public\_key\_sha256}, and \texttt{signed\_sha256}. \texttt{verify} re-derives the canonical-metadata sha256, checks it against \texttt{signed\_sha256}, checks the key fingerprint, and runs the Ed25519 verification---so ``a verified whole'' becomes a verified, \emph{authenticated} whole, checked by the same downstream tools that already check receipts rather than by out-of-band ceremony.
+
+\textbf{Confidentiality.} Encryption obeys the same rule as every other convenience in the format: an optional, priced section, not a wrapper (P4). \texttt{pack\ -{}-password} derives a 32-byte key with PBKDF2-HMAC-SHA256 at 200{,}000 iterations and encrypts each stored payload chunk under AES-256-GCM, recording the per-chunk nonce and binding the chunk's sha256 as authenticated associated data; the metadata records \texttt{\{enabled,\ algorithm:\ AES-256-GCM\}} in the clear. With the correct password, \texttt{unpack} roundtrips byte-exactly; with a wrong one, decoding is refused at the authentication tag rather than emitting plausible garbage.
+
+\textbf{Repair.} Archives packed with \texttt{-{}-parity} carry recovery sections. On the committed corruption benchmark (re-run 2026-07-10; \texttt{benchmarks/recovery-verdict.md}; Figure~\ref{fig:recovery}): a single byte flipped inside the chunk store of a 198{,}960 B parity archive is \emph{localized} by \texttt{verify} (\texttt{ok=false}, payload hash mismatch naming chunk \texttt{46e22017…}), repaired by \texttt{recover} (1 chunk recovered, 0 unresolved groups), and the repaired archive verifies and unpacks byte-exactly. The control is characterized precisely rather than dismissed: the same corpus as \texttt{tar.xz\ -9} with the same relative fault aborts at the damage point (\texttt{xz: Compressed data is corrupt})---files before the fault extract, the file at the fault truncates (20{,}992 of 65{,}536 B), and everything after is unrecoverable. Parity buys \emph{localization and repair}; its byte-overhead economics at scale are not yet measured and are listed as a limitation.
+
+\begin{figure*}[t]
+\centering
+\resizebox{0.92\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize\sffamily,
+  stage/.style={draw=black!70, rounded corners=1.5pt, align=center, inner sep=3pt, minimum height=9mm, minimum width=26mm, fill=black!4},
+  good/.style={stage, fill=green!12, draw=green!50!black},
+  bad/.style={stage, fill=red!12, draw=red!60!black},
+  arr/.style={-{Stealth[length=1.8mm]}, black!70, semithick}
+]
+\node[anchor=east] at (-0.4,0) {\textbf{HALO} \scriptsize\texttt{--parity}};
+\node[stage] (h1) at (1.6,0) {pack\\\scriptsize 198,960 B, 3 chunks};
+\node[stage, right=5mm of h1, fill=red!8] (h2) {fault injected\\\scriptsize 1 byte, chunk store};
+\node[stage, right=5mm of h2] (h3) {\texttt{verify}\\\scriptsize ok=false, \emph{names}\\[-2pt]\scriptsize chunk \texttt{46e22017…}};
+\node[stage, right=5mm of h3] (h4) {\texttt{recover}\\\scriptsize 1 chunk repaired,\\[-2pt]\scriptsize 0 unresolved};
+\node[good, right=5mm of h4] (h5) {unpack + diff\\\scriptsize \textbf{byte-exact, 3/3 files}};
+\draw[arr] (h1) -- (h2); \draw[arr] (h2) -- (h3); \draw[arr] (h3) -- (h4); \draw[arr] (h4) -- (h5);
+\node[anchor=east] at (-0.4,-1.9) {\textbf{tar.xz -9}};
+\node[stage] (t1) at (1.6,-1.9) {pack\\\scriptsize 67,264 B, solid};
+\node[stage, right=5mm of t1, fill=red!8] (t2) {fault injected\\\scriptsize 1 byte, same\\[-2pt]\scriptsize relative offset};
+\node[bad, right=5mm of t2] (t3) {extract aborts\\\scriptsize ``compressed data\\[-2pt]\scriptsize is corrupt''};
+\node[bad, right=5mm of t3, minimum width=62mm] (t4) {2/3 files survive (before the fault) $\cdot$ \texttt{data.bin} truncated 20,992/65,536 B\\\scriptsize no localization, no repair --- everything after the fault is lost};
+\draw[arr] (t1) -- (t2); \draw[arr] (t2) -- (t3); \draw[arr] (t3) -- (t4);
+\end{tikzpicture}}
+\caption{Corruption recovery: same corpus, same single-byte fault at the same relative offset (re-run 2026-07-10, \texttt{benchmarks/recovery-verdict.md}). HALO's parity section turns the fault into a named, repairable chunk; the solid \texttt{tar.xz} stream aborts at the fault and loses everything after it.}
+\label{fig:recovery}
+\end{figure*}
+
+\textbf{Sync.} HSY1 reconstructs a new archive version from an old one plus a 28{,}258 B summary and a 227{,}036 B patch: 255{,}294 B total, byte-exact. Priced three ways: the exchange is 17.39\% of the 1{,}467{,}689 B chunked (\texttt{--no-solid --no-index}) archive the protocol reconciles; \texttt{rsync} moves 2.3$\times$ fewer wire bytes (109{,}120 B) on the same tree delta; and today's default \emph{solid} archive of this tree is 66{,}616 B, so re-sending it whole is 3.8$\times$ cheaper than the sync exchange---chunk-set reconciliation only pays once archives outgrow retransmission. What HSY1 buys is the endpoint: a \emph{verified archive}---receipts, indexes, and parity intact---rather than a directory whose integrity is somebody else's problem.
+
+\textbf{Threat model.} A format that ingests untrusted archives owes its readers a threat model, and HALO's is stated plainly: archive input is untrusted; integrity and authenticity are the job of receipts and signatures; malformed input must fail safely rather than escape. Concretely, \texttt{validate\_archive\_path} rejects empty paths, absolute paths, and any \texttt{..} component---applied both when \texttt{pack} collects entries and when \texttt{unpack}/\texttt{extract} construct target paths---and symlink escape is closed by the pack-time symlink rejection already noted above. The committed test suite exercises this surface directly: a malformed-archive smoke test and a mutation fuzzer, the latter also built and run under ASan+UBSan. That covers traversal and malformed-input safety; resource-exhaustion defenses (decompression bombs and allocation limits) are not yet demonstrated, and we do not claim them.
+
+\section{End-to-end evaluation}\label{sec:eval}
+
+Table~\ref{tab:headline} assembles the complete-archive results across data classes; Figure~\ref{fig:hero} plots the headline benchmarks. Two observations organize the table. First, HALO's wins span four unrelated data classes with four unrelated mechanisms---a neural coder, a stream permutation, a delta transform, and a metadata diet---which is the empirical case for typed lanes over any single clever codec. Second, the wall-clock result kills the natural suspicion that the capabilities are paid for in time: on the docs corpus at 10/50/100 Mbps (pack + transfer + unpack), HALO completes in 0.319/0.311/0.310 s against 0.332/0.323/0.322 s for \texttt{tar.xz\ -9} and 0.796/0.787/0.786 s for \texttt{tar.xz\ -9e}---the smaller archive is also the faster roundtrip, with pack at 0.202 s and unpack at 0.106 s.
+
+\begin{table*}[t]
+\small
+\centering
+\caption{Complete-archive results on pinned corpora. Every HALO row unpacks byte-exactly with verification; baselines are the strongest installed classical tool for each row. B-numbers are pinned benchmark IDs; artifact paths in Appendix~A.}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X rrrr@{}}
+\toprule
+ID & corpus & raw & best classical & HALO & margin \\
+\midrule
+B4 & docs/markdown/JSON, 89 files & 3,233,189 B & \texttt{tar.xz -9e}: 13,572 B & \textbf{12,736 B} & 836 B \\
+B3 & versioned repo tree, 720 files & 5,224,797 B & \texttt{tar.xz -9e}: 70,240 B & \textbf{66,616 B} & 3,624 B \\
+B10 & enwik8\_100k (neural lane) & 100,000 B & \texttt{xz -9e}: 33,016 B & \textbf{16,463 B} & 2.0055$\times$ \\
+B7 & Qwen3.5-9B Q1\_0 GGUF & 1,965,516,800 B & \texttt{zstd -19}: 1,940,474,280 B & \textbf{1,879,605,238 B} & 60,869,042 B \\
+B7 & MEG metadata dataset & 17,493,863 B & \texttt{tar.zstd -19}: 692,199 B & \textbf{549,236 B} & 142,963 B \\
+--- & versioned PPM images & 3,145,968 B & \texttt{tar.xz -9e}: 743,368 B & \textbf{4,312 B} & 172$\times$ \\
+B5 & 130.7 MB source corpus (indexed) & 130,668,780 B & \texttt{zip -9} (queryable?): no & \textbf{2,929,024 B + query} & 0.837\%/query \\
+\bottomrule
+\end{tabularx}
+\label{tab:headline}
+\end{table*}
+
+\subsection{The all-capability build, priced}\label{sec:allcap}
+
+The live-object capabilities of Section~\ref{sec:live} are optional sections, and P4 demands their price in one place: a single archive carrying the lexical index, parity, and per-file hash receipts together. Measured 2026-07-10 on the pinned corpora (\texttt{benchmarks/all-capability-verdict.md}); every cell verifies and unpacks byte-exactly.
+
+\begin{table}[t]
+\small
+\centering
+\caption{One archive, all capabilities: total bytes against the \texttt{tar.xz\ -9e} bar (B3: 70,240 B; B4: 13,572 B). Every build verifies and unpacks byte-exactly.}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+build & B3 bytes & $\times$bar & B4 bytes & $\times$bar \\
+\midrule
+size profile (no index) & 66,616 & 0.95 & 12,736 & 0.94 \\
++ parity & 67,489 & 0.96 & 13,613 & 1.00 \\
++ lexical index & 405,785 & 5.78 & 54,850 & 4.04 \\
+all enabled & \textbf{405,801} & 5.78 & \textbf{54,865} & 4.04 \\
+\bottomrule
+\end{tabular}
+\label{tab:allcap}
+\end{table}
+
+Parity is nearly free: +873 B on B3, +877 B on B4 (which alone tips the docs corpus to the bar). Per-file receipts on top of the index cost 15--16 B. The lexical index is the expensive capability: it dominates both small archives and pushes the all-enabled build to 5.8$\times$/4.0$\times$ the classical bar. At these corpus sizes the size win and in-place query do not coexist, and every claim in this paper is scoped to the profile that earns it. The 130.7 MB corpus indexes to 2.2\% of its raw bytes (Table~\ref{tab:headline}), which suggests---but does not establish---that index overhead amortizes with scale.
+
+\section{What the benchmarks refuted}\label{sec:falsified}
+
+An architecture paper that reports only survivors is a marketing document. HALO's benchmark suite killed four designs; each failure produced the mechanism that shaped its replacement (Figure~\ref{fig:falsified}).
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize\sffamily,
+  vlab/.style={anchor=south, inner sep=1.5pt},
+  xlab/.style={anchor=north, align=center, inner sep=2pt}]
+% pitch 1.15cm, bar width 0.68. Panel A: HDD1 (scale 2.2cm at 177,336 B)
+\fill[black!35] (0,0)    rectangle (0.68,1.264); \node[vlab] at (0.34,1.264) {\scriptsize 101,911};
+\fill[red!30]   (1.15,0) rectangle (1.83,1.878); \node[vlab] at (1.49,1.878) {\scriptsize 151,409};
+\fill[red!65]   (2.30,0) rectangle (2.98,2.200); \node[vlab] at (2.64,2.200) {\scriptsize 177,336};
+\node[xlab] at (0.34,-0.06) {\scriptsize solid};
+\node[xlab] at (1.49,-0.06) {\scriptsize idealized\\[-3pt]\scriptsize bound};
+\node[xlab] at (2.64,-0.06) {\scriptsize best\\[-3pt]\scriptsize delta};
+\node[anchor=south, align=center] at (1.49,2.85) {\textbf{donor-delta (HDD1)}\\[-2pt]\scriptsize even the bound loses};
+% Panel B: HRR routing (scale 2.2 at 12,646), starts x=4.6
+\fill[black!35] (4.60,0) rectangle (5.28,2.107); \node[vlab] at (4.94,2.107) {\scriptsize 12,112};
+\fill[red!65]   (5.75,0) rectangle (6.43,2.199); \node[vlab] at (6.09,2.199) {\scriptsize 12,640};
+\fill[red!30]   (6.90,0) rectangle (7.58,2.200); \node[vlab] at (7.24,2.200) {\scriptsize 12,646};
+\node[xlab] at (4.94,-0.06) {\scriptsize baseline};
+\node[xlab] at (6.09,-0.06) {\scriptsize routed};
+\node[xlab] at (7.24,-0.06) {\scriptsize control};
+\node[anchor=south, align=center] at (6.09,2.85) {\textbf{HRR routing}\\[-2pt]\scriptsize routed $\approx$ inert control};
+% Panel C: HLN5 retrieval (scale 2.2 at 11,228), starts x=9.2
+\fill[black!35] (9.20,0)  rectangle (9.88,2.1998); \node[vlab] at (9.54,2.1998) {\scriptsize 11,227};
+\fill[red!65]   (10.35,0) rectangle (11.03,2.200); \node[vlab] at (10.69,2.200) {\scriptsize 11,228};
+\node[xlab] at (9.54,-0.06)  {\scriptsize baseline};
+\node[xlab] at (10.69,-0.06) {\scriptsize retrieval};
+\node[anchor=south, align=center] at (10.115,2.85) {\textbf{retrieval coding}\\[-2pt]\scriptsize $-1$ B: neutral};
+% legend
+\node[anchor=west, black!70] at (0,-0.95) {\scriptsize bytes, pinned corpora \;$\cdot$\; \textcolor{black!35}{$\blacksquare$} baseline (kept) \;$\cdot$\; \textcolor{red!65}{$\blacksquare$} refuted design (deleted) \;$\cdot$\; \textcolor{red!30}{$\blacksquare$} bound / control};
+\end{tikzpicture}}
+\caption{Three refuted designs, each panel to its own scale. Left: donor-delta loses even against an idealized donor bound---the solid window already owns cross-file redundancy. Middle: hologram-routed codec selection is indistinguishable from the forced-NONE control. Right: retrieval-conditioned coding moves one byte. All three were deleted; the near-equal bars \emph{are} the result.}
+\label{fig:falsified}
+\end{figure}
+
+\textbf{Donor-delta routing (HDD1): dead.} The hypothesis: on versioned corpora, per-file delta against a similar donor file should beat solid compression. Measured: the best delta configuration reached 177{,}336 B against the (then-legacy) solid archive's 101{,}911 B---and even an idealized bound (best measured donor choice, zstd patches, no routing cost; an approximation that also charges since-obsoleted metadata) computed to 151{,}409 B, still losing. Mechanism: one solid xz window already exploits cross-file redundancy globally, while per-file deltas pay per-pair and re-pay in manifest overhead. Routing quality was not the problem; the hypothesis was. The lane was deleted.
+
+\textbf{Semantic-retrieval coding (HLN5): neutral, honestly.} Feeding retrieved similar chunks into the neural coder's context changed the pinned enwik8\_100k result by $-1$ B (11{,}228 B vs 11{,}227 B for the $\lambda$=0 baseline)---byte-exact, and byte-irrelevant. The retrieval representation was good (that probe is why HRR exists as a \emph{search} index, Section~\ref{sec:query}); retrieval as a \emph{coding} aid did not pay on this corpus. Kept as an index, deleted as a codec.
+
+\textbf{HRR-routed codec selection: miss.} Routing chunks between codec variants by hologram similarity produced 12{,}640 B against the 12{,}112 B reset/batch baseline on enwik8\_100k---worse than not routing. The forced-NONE control (12{,}646 B) showed the routing signal was nearly inert. Deleted.
+
+\textbf{JSON metadata at small-archive scale: the B3 loss.} Section~\ref{sec:metadata}'s 29{,}799 B defeat is retained in the negative-results record because it is the clearest demonstration that P4 is a measured law, not taste: a container whose payload beat the baseline lost the archive benchmark to its own manifest.
+
+The survivors of this process are exactly the lanes and sections of Sections~\ref{sec:lanes}--\ref{sec:live}. That is the sense in which the architecture was discovered rather than designed.
+
+\section{Limitations}\label{sec:limits}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Corpus scale.} The largest indexed-query corpus is 130.7 MB; the largest single input is a 1.97 GB model file. Nothing here is petabyte evidence, and the metadata and index designs have not been stressed at directory counts beyond $\sim$720 files.
+\item
+  \textbf{Single host, single toolchain.} All wall-clock and throughput numbers are one x86-64 Xeon host (link speeds simulated); the neural lane's cross-hardware conformance is the companion paper's deferred community-reproduction item.
+\item
+  \textbf{Neural lane throughput.} 33.54 tok/s pack / 9.72 tok/s unpack on the headline B10 run (56.2/49.1 tok/s with later VNNI kernels on the block protocol). Corpus-scale neural packing (enwik8\_1mb and beyond, full source trees) remains open; B1/B2 are PARTIAL in the status rollup.
+\item
+  \textbf{Semantic query hydration.} 36.9\% bytes consulted on the HRR-hydrated path (Section~\ref{sec:query}); the recall numbers come from a synthetic 256-query protocol on one 1 MB corpus.
+\item
+  \textbf{Sync.} \texttt{rsync} moves 2.3$\times$ fewer wire bytes than HSY1 on the measured delta. HALO's sync argument is currently about \emph{what arrives} (a verified archive), not about wire efficiency.
+\item
+  \textbf{Reconstructed corpora and verdict generations.} Two pinned corpora (B3, B4) were reconstructed to their recorded envelopes (byte count, file count, recipe) after the original trees were lost; every number in this paper was re-measured on the reconstructed trees, and the verdicts record the reconstruction explicitly. The pinned-sha regime in \texttt{PINNED.json} exists so this cannot recur silently. Relatedly, the verdict files span configuration generations, and we state our selection rule: where artifacts disagree, this paper cites the most recent pinned-corpus measurement and names the others. Concretely: B4 is cited as 12{,}736 B (HEAD-reconciled rollup, 2026-07-09; the detailed slim verdict's earlier run records 12{,}720 B, and a pre-MAN2 configuration on a \emph{different} corpus reconstruction measured 18{,}397 B, a FAIL against that corpus's 13{,}812 B bar); B3 is cited as 66{,}616 B (current slim verdict; the preceding MAN2 run records 67{,}474 B). B6 wall-clock and B7-dataset numbers trace to the status rollup's named acceptance runs (\texttt{build/b6-wallclock/}, archived dataset verdict), not to dedicated files under \texttt{benchmarks/}.
+\item
+  \textbf{The all-capability build costs its index.} Section~\ref{sec:allcap} measures the previously missing experiment: one archive with index, parity, and receipts enabled is 5.8$\times$ (B3) / 4.0$\times$ (B4) the \texttt{tar.xz\ -9e} bar, because postings dominate small archives. Size rows and query rows in Table~\ref{tab:headline} therefore describe different builds by design, and are labeled per profile. Whether index overhead amortizes at larger corpora is unmeasured.
+\item
+  \textbf{Weight-lane margins.} 2.4--3.2\% on GGUF is bounded by payload entropy; the verdict claims a win over installed classical baselines, not state-of-the-art weight compression.
+\item
+  \textbf{Filesystem contract.} HALO records file bytes, paths, and directory structure only. Symlinks are rejected at pack time; POSIX modes, ownership, timestamps, hard links, sparse files, and extended attributes are not preserved. Comparisons against \texttt{tar}-based baselines are content-bundle comparisons, not filesystem-backup comparisons.
+\end{enumerate}
+
+\section{Related work}\label{sec:related}
+
+\textbf{Archive and compression formats.} \texttt{tar}+\texttt{xz}/\texttt{zstd} (RFC 8878) and \texttt{7z} define the classical baseline: maximal solid compression, no in-place capability. \texttt{zpaq} (Mahoney) is the closest classical relative in spirit---a journaling archiver with dedup and versioning---but offers no content query or per-lane receipts. HALO's contribution relative to all of them is the sectioned live-object contract, priced against their ratios on pinned corpora (Table~\ref{tab:headline}).
+
+\textbf{Queryable storage layouts.} Columnar formats (Apache Parquet/ORC) achieve predicate pushdown---reading only relevant byte ranges---for \emph{tabular} data with a schema; web archives pair WARC (ISO 28500) with external CDX indexes. HALO generalizes the pushdown idea to schemaless file trees (postings + manifest sections inside the archive) and measures it adversarially as bytes-consulted-per-query, including the absent-term floor.
+
+\textbf{Byte-exact media recompression.} Lepton (Horn et al., 2017) recompresses JPEGs $\approx$22\% with guaranteed bit-exact round-trip at petabyte scale, establishing the discipline HALO's image lane adopts (and enforces by rejecting its own non-byte-exact PNG codec). ZipNN (Hershcovitch et al., 2024) shows stream separation (exponent/mantissa) compressing float checkpoints losslessly; HALO's weight lane applies the same principle to GGUF quant blocks (scales versus payloads).
+
+\textbf{Neural lossless compression.} NNCP (Bellard, 2019; 2021), ts\_zip (Bellard, 2023), LLMZip (Valmeekam et al., 2023), and the capacity study of Del\'etang et al.~(2023) establish LLM arithmetic coding's ratios---and its deployment blocker: decoders tied to exact binaries and GPUs (ts\_zip states the same-GPU requirement explicitly). HALO is, to our knowledge, the first archive system to ship a neural lane whose decoder is a portable operation-level specification (HDET1, companion paper) rather than an environment.
+
+\textbf{Incremental transfer.} rsync (Tridgell \& Mackerras, 1996) remains the wire-efficiency baseline for tree deltas, and Section~\ref{sec:integrity} reports it beating HSY1 on bytes moved. Archive-level sync differs in its postcondition: the receiver holds a verified, indexed, receipt-carrying object.
+
+\section{Conclusion}\label{sec:conclusion}
+
+HALO argues by construction that the archive is the right place for the capabilities modern consumers keep rebuilding beside it. One sectioned container, four typed lanes, and a set of committed indexes and receipts produce an object that is smaller than \texttt{tar.xz\ -9e} on its pinned size-profile benchmarks across four data classes, faster end-to-end at realistic link speeds, queryable at 0.84\% byte cost when indexed, provably exact per lane, repairable where a solid stream is a total loss, and syncable to a verified endpoint---each capability priced in the build that carries it (Section~\ref{sec:allcap}), never claimed for free. The architecture was filtered, not invented: every lane survived a benchmark built to kill it, four designs did not survive theirs, and both outcomes are committed with the same precision.
+
+The thesis, compressed to a sentence: \emph{an archive should stop being a transport encoding and become a database with a compression ratio}---and on the evidence assembled here, at the scales measured, it already can be.
+
+What this paper reports is a floor, not a ceiling. The compression frontier the neural lane opens is barely charted---its ratios are real, but its throughput, its corpus scale, and its cross-hardware reach are early, and each is a direction of active work rather than a settled result. The format was built for exactly that: new lanes and sharper codecs drop into the sectioned container without breaking the contract, so \texttt{.halo} is meant to grow smaller and more capable over time, not to be frozen at the numbers printed here. And the timing is not incidental. As the reader of stored data becomes an agent rather than a person, an archive that can be queried, verified, repaired, authenticated, and trusted in place stops being a convenience and becomes infrastructure. Most of the compression work still lies ahead of us---and that is precisely the work we intend to do next. \texttt{.halo} is a beginning built for an agentic world, not an ending.
+
+\clearpage
+\appendix
+\section{Reproducibility}\label{sec:repro}
+
+\textbf{Pinned corpora and models.} Corpora are pinned by sha256 in \texttt{benchmarks/corpora/PINNED.json}. Key pins: enwik8\_100k \seqhash{581bee9758c531de3795885a1adb331b9c51bfdeefd9a63407815479e22a9072}; B3 versioned tree \seqhash{b6dcd4572149e138cca6cdbdbd1b176555c59fcc512d3e4ee14cd7ad59702467}; B4 docs corpus \seqhash{64d077f5b114782a674a448ce3bfff7e35fa29ef0a263a3f75c69dda628dde3c}; neural-lane model SmolLM2-135M-Instruct-Q8\_0.gguf \seqhash{5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83}. The B10 archive sha256 is \seqhash{f7c7ef0bfda430e702fdbe984a5696e9c3748cd38b93c69318b5056aab6b2d43}.
+
+\textbf{Evidence file map} (every experimental claim traces to one of these):
+
+\begin{table*}[t]
+\small
+\centering
+\caption{Claim-to-artifact map for reproduction.}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+claim & repository artifact \\
+\midrule
+benchmark rollup, B1--B10 status, negative-results record & \texttt{benchmarks/benchmark-status.md} \\
+all-capability build (index + parity + receipts, B3/B4) & \texttt{benchmarks/all-capability-verdict.md}, \texttt{benchmarks/all-capability-verdict.json} \\
+B3/B4 metadata war: composition, MAN2/slim design, pass numbers & \texttt{benchmarks/b3-manifest-slim-verdict.md}, \texttt{benchmarks/b3-whole-solid-verdict.md} \\
+B10 neural archive (2.0055$\times$), timings, hashes & \texttt{benchmarks/b10-neural-verdict.md} \\
+B6 wall-clock (0.319/0.311/0.310 s acceptance run) & \texttt{benchmarks/benchmark-status.md} (B6), artifacts \texttt{build/b6-wallclock/} \\
+B7 dataset (MEG metadata, in-place query) & \texttt{archive/markdown/benchmarks/dataset-profile-verdict.md} \\
+B8 corruption recovery (re-run, incl.\ tar.xz control) & \texttt{benchmarks/recovery-verdict.md} \\
+B9 contract receipt surface & \texttt{benchmarks/b3-manifest-slim-verdict.md} (integrity table), \texttt{benchmarks/benchmark-status.md} \\
+query byte moat: bytes consulted, latencies & \texttt{benchmarks/query-byte-moat.json} \\
+semantic side-index (simhash256, hdc1024, pq128x16) & \texttt{benchmarks/hrr-pq-index.json} \\
+Hamming $\approx$ cosine retrieval probe; HLN5 retrieval-neutral result & \texttt{benchmarks/hln5-retrieval-codec.md} \\
+HRR-routed codec miss & \texttt{benchmarks/hrr-routed-codec.md} \\
+donor-delta refutation (HDD1) & \texttt{benchmarks/hdd1-b3-verdict.md} \\
+archive sync (HSY1) and rsync baseline & \texttt{benchmarks/hsy1-sync-verdict.md} \\
+GGUF weight containers, quant lanes, stream entropy & \texttt{benchmarks/native-gguf-weight-container.json}, \texttt{benchmarks/gguf-quant-lanes.json}, \texttt{benchmarks/weight-stream-analysis.json} \\
+LoRA/safetensors containers & \texttt{benchmarks/real-safetensors-lora-container.json} \\
+image lane: mixed corpus, PPM delta, rejected semantic PNG & \texttt{benchmarks/image-codec-verdict.json}, \texttt{benchmarks/image-math-experiments.json} \\
+image header probe & \texttt{native/halo\_image\_info.cpp} \\
+neural decode determinism spec and conformance & companion HDET1 paper; \texttt{benchmarks/hdet1-verdict.md} \\
+container, archive, query implementations & \texttt{native/halo\_container.cpp}, \texttt{native/halo\_archive\_cli.cpp} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{thebibliography}{99}\small
+\bibitem[Bellard(2019)]{bellard2019nncp} F. Bellard. \emph{Lossless Data Compression with Neural Networks}. 2019. \url{https://bellard.org/nncp/nncp.pdf}.
+\bibitem[Bellard(2021)]{bellard2021nncpv2} F. Bellard. \emph{NNCP v2: Lossless Data Compression with Transformer}. 2021. \url{https://bellard.org/nncp/nncp_v2.pdf}.
+\bibitem[Bellard(2023)]{bellard2023tszip} F. Bellard. \emph{ts\_zip: Text Compression using Large Language Models}. 2023. \url{https://bellard.org/ts_zip/}.
+\bibitem[Collet and Kucherawy(2021)]{rfc8878} Y. Collet and M. Kucherawy. \emph{Zstandard Compression and the 'application/zstd' Media Type}. RFC 8878, 2021.
+\bibitem[Del\'etang et~al.(2024)]{deletang2024compression} G. Del\'etang, A. Ruoss, et al. \emph{Language Modeling Is Compression}. ICLR 2024; arXiv:2309.10668.
+\bibitem[HDET1(2026)]{hdet1companion} Bhavesh B. \emph{HDET1: A Bit-Exact Integer LLM Profile for Neural Lossless Compression}. Companion draft, 2026 (this repository, \texttt{paper/hdet1-paper.pdf}).
+\bibitem[Hershcovitch et~al.(2024)]{hershcovitch2024zipnn} M. Hershcovitch, A. Wood, L. Choshen, et al. \emph{ZipNN: Lossless Compression for AI Models}. arXiv:2411.05239, 2024.
+\bibitem[Horn et~al.(2017)]{horn2017lepton} D. R. Horn, K. Elkabany, C. Lesniewski-Laas, and K. Winstein. \emph{The Design, Implementation, and Deployment of a System to Transparently Compress Hundreds of Petabytes of Image Files for a File-Storage Service}. NSDI 2017.
+\bibitem[ISO(2017)]{warc} ISO 28500:2017. \emph{Information and documentation --- WARC file format}.
+\bibitem[Mahoney]{zpaq} M. Mahoney. \emph{ZPAQ: Incremental Journaling Backup Utility and Archiver}. \url{https://mattmahoney.net/dc/zpaq.html}.
+\bibitem[Parquet]{parquet} Apache Software Foundation. \emph{Apache Parquet: Columnar Storage Format}. \url{https://parquet.apache.org/}.
+\bibitem[Tridgell and Mackerras(1996)]{rsync} A. Tridgell and P. Mackerras. \emph{The rsync algorithm}. Technical Report TR-CS-96-05, Australian National University, 1996.
+\bibitem[Valmeekam et~al.(2023)]{valmeekam2023llmzip} C. S. K. Valmeekam, K. Narayanan, D. Kalathil, J.-F. Chamberland, and S. Shakkottai. \emph{LLMZip: Lossless Text Compression using Large Language Models}. arXiv:2306.04050, 2023.
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,285 @@
+{
+  "schema": 1,
+  "date": "2026-07-08",
+  "target": "B3 solid stream gap: HALO default vs pinned tar|xz -9e",
+  "corpora": {
+    "b3": {
+      "path": "build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small",
+      "files": 720,
+      "raw_bytes": 5224797,
+      "pinned_tar_xz_9e_bytes": 70240
+    },
+    "b4": {
+      "path": "build/corpora-pin/b4_docs_json_corpus-run1/docs-json-corpus",
+      "files": 89,
+      "raw_bytes": 3233189,
+      "pinned_tar_xz_9e_bytes": 13572
+    }
+  },
+  "current_default": {
+    "b3": {
+      "bytes": 101911,
+      "pack_seconds": 6.7511091439955635,
+      "verify_seconds": 36.95719417098735,
+      "unpack_seconds": 40.67595946499205,
+      "diff_ok": true,
+      "metadata_start": 65188,
+      "metadata_bytes": 36707,
+      "metadata_json_bytes": 92064,
+      "metadata_codec": "zlib"
+    },
+    "b4": {
+      "bytes": 18397,
+      "pack_seconds": 3.825523573003011,
+      "verify_seconds": 3.0066105729929404,
+      "unpack_seconds": 2.906312135004555,
+      "diff_ok": true,
+      "metadata_start": 12992,
+      "metadata_bytes": 5389,
+      "metadata_json_bytes": 11871,
+      "metadata_codec": "zlib"
+    }
+  },
+  "solid_reality": {
+    "b3": {
+      "group_count": 1,
+      "row_count": 720,
+      "groups": [
+        {
+          "hash": "6b89864a3befc6d6867715e53bd7825a8cf8af0f154e4d99086bf6850675ce80",
+          "stored_size": 65124,
+          "original_size": 5224797,
+          "codec": 10,
+          "codec_name": "xz",
+          "solid": {
+            "file_count": 720,
+            "format": "solid-lzma-v1",
+            "uncompressed_size": 5224797
+          }
+        }
+      ],
+      "order": "archive_path lexicographic; equal to tar name-sorted file order",
+      "first10": [
+        "v00/00_.soulforge__sessions__b19c3521-3c4a-4a87-845e-2b2e375a34e5__meta.json",
+        "v00/01_CMakeLists.txt",
+        "v00/02_benchmark-src.json",
+        "v00/03_benchmarks__container-axis.json",
+        "v00/04_benchmarks__docs-marketing-verdict.json",
+        "v00/05_benchmarks__gguf-quant-lanes.json",
+        "v00/06_benchmarks__hln5-retrieval-codec.md",
+        "v00/07_benchmarks__hrr-pq-index.json",
+        "v00/08_benchmarks__hrr-recall.json",
+        "v00/09_benchmarks__hrr-routed-codec.json"
+      ],
+      "last10": [
+        "v14/38_native__halo_core_cli.cpp",
+        "v14/39_native__halo_image_info.cpp",
+        "v14/40_native__halo_l1_core.cpp",
+        "v14/41_native__halo_llama_bits.cpp",
+        "v14/42_native__halo_llm_codec.hpp",
+        "v14/43_native__halo_text_structure.cpp",
+        "v14/44_native__halo_weight.cpp",
+        "v14/45_native__halo_weight_smoke_runner.cpp",
+        "v14/46_native__hln5_emb_probe.cpp",
+        "v14/47_native__hln5_retrieval_diag.cpp"
+      ],
+      "backend": "external xz command via xz_encode_external",
+      "preset": "xz -9e -c",
+      "liblzma_in_process": false,
+      "cdc_transform_before_solid": false,
+      "file_stats": {
+        "max_file": [
+          "v04/30_native__halo_bench_text_math.cpp",
+          24007
+        ],
+        "over_cdc": 0,
+        "over_solid_text": 0,
+        "files": 720,
+        "raw": 5224797
+      },
+      "compact_solid_manifest": true,
+      "encoded_metadata_bytes": 36707,
+      "encoded_metadata_recomputed": 36707,
+      "uncompressed_metadata_json_bytes": 92064,
+      "footer_bytes": 16,
+      "header_bytes": 64,
+      "payload_store_bytes": 65124,
+      "manifest_json_bytes": 89914,
+      "solid_rows_json_bytes": 89126,
+      "manifest_compressed_marginal_bytes": 35821,
+      "chunks_json_bytes": 465,
+      "chunks_compressed_marginal_bytes": 170
+    },
+    "b4": {
+      "group_count": 1,
+      "row_count": 89,
+      "groups": [
+        {
+          "hash": "c6eb8b1f59a0b3784dc371bb88e9ddf904ffd1685bbfac0e6654624064a0274f",
+          "stored_size": 12928,
+          "original_size": 3233189,
+          "codec": 10,
+          "codec_name": "xz",
+          "solid": {
+            "file_count": 89,
+            "format": "solid-lzma-v1",
+            "uncompressed_size": 3233189
+          }
+        }
+      ],
+      "order": "archive_path lexicographic; equal to tar name-sorted file order",
+      "backend": "external xz command via xz_encode_external",
+      "preset": "xz -9e -c",
+      "liblzma_in_process": false,
+      "cdc_transform_before_solid": false,
+      "file_stats": {
+        "max_file": [
+          "jsonl/log-040.jsonl",
+          36328
+        ],
+        "over_cdc": 0,
+        "over_solid_text": 0,
+        "files": 89,
+        "raw": 3233189
+      },
+      "compact_solid_manifest": true,
+      "encoded_metadata_bytes": 5389,
+      "encoded_metadata_recomputed": 5389,
+      "uncompressed_metadata_json_bytes": 11871,
+      "footer_bytes": 16,
+      "header_bytes": 64,
+      "payload_store_bytes": 12928,
+      "manifest_json_bytes": 9723,
+      "solid_rows_json_bytes": 9395,
+      "manifest_compressed_marginal_bytes": 4503,
+      "chunks_json_bytes": 464,
+      "chunks_compressed_marginal_bytes": 151
+    }
+  },
+  "controlled_ladder": {
+    "b3": {
+      "label": "b3",
+      "raw_bytes": 5224797,
+      "file_count": 720,
+      "tar_xz_9e_bytes": 70240,
+      "tar_xz_9e_seconds": 1.6047325219988124,
+      "tar_xz_9_bytes": 71940,
+      "tar_xz_9_seconds": 0.9550288909958908,
+      "halo_order_concat_xz_9e_bytes": 65124,
+      "halo_order_concat_xz_9e_seconds": 1.1343472809967352,
+      "tar_name_order_concat_xz_9e_bytes": 65124,
+      "tar_name_order_concat_xz_9e_seconds": 1.0809328369941795,
+      "exact_per_group_streams_xz_9e_bytes": 65124,
+      "exact_per_group_streams": [
+        {
+          "index": 0,
+          "raw_bytes": 5224797,
+          "xz_9e_bytes": 65124,
+          "seconds": 1.1003533699986292
+        }
+      ],
+      "halo_preset_on_name_order_bytes": 65124,
+      "halo_preset": "external xz -9e",
+      "xz_9_on_name_order_bytes": 65780,
+      "halo_order_equals_name_order": true,
+      "halo_concat_sha256": "6b89864a3befc6d6867715e53bd7825a8cf8af0f154e4d99086bf6850675ce80",
+      "name_concat_sha256": "6b89864a3befc6d6867715e53bd7825a8cf8af0f154e4d99086bf6850675ce80"
+    },
+    "b4": {
+      "label": "b4",
+      "raw_bytes": 3233189,
+      "file_count": 89,
+      "tar_xz_9e_bytes": 13572,
+      "tar_xz_9e_seconds": 0.6964017579884967,
+      "tar_xz_9_bytes": 13868,
+      "tar_xz_9_seconds": 0.24311418099387083,
+      "halo_order_concat_xz_9e_bytes": 12928,
+      "halo_order_concat_xz_9e_seconds": 0.6977441589988302,
+      "tar_name_order_concat_xz_9e_bytes": 12928,
+      "tar_name_order_concat_xz_9e_seconds": 0.6263532719895011,
+      "exact_per_group_streams_xz_9e_bytes": 12928,
+      "exact_per_group_streams": [
+        {
+          "index": 0,
+          "raw_bytes": 3233189,
+          "xz_9e_bytes": 12928,
+          "seconds": 0.6479627799999435
+        }
+      ],
+      "halo_preset_on_name_order_bytes": 12928,
+      "halo_preset": "external xz -9e",
+      "xz_9_on_name_order_bytes": 13232,
+      "halo_order_equals_name_order": true,
+      "halo_concat_sha256": "c6eb8b1f59a0b3784dc371bb88e9ddf904ffd1685bbfac0e6654624064a0274f",
+      "name_concat_sha256": "c6eb8b1f59a0b3784dc371bb88e9ddf904ffd1685bbfac0e6654624064a0274f"
+    }
+  },
+  "gap_decomposition_b3": {
+    "halo_default_bytes": 101911,
+    "tar_xz_9e_bytes": 70240,
+    "gap_bytes": 31671,
+    "components": [
+      {
+        "component": "solid payload vs tar container framing",
+        "bytes": -5116,
+        "evidence": "HALO one solid xz stream 65,124 B vs canonical tar|xz -9e 70,240 B"
+      },
+      {
+        "component": "archive fixed header",
+        "bytes": 64,
+        "evidence": "halo::kHaloHeaderSize"
+      },
+      {
+        "component": "zlib metadata (includes compact solid manifest)",
+        "bytes": 36707,
+        "evidence": "footer metadata size"
+      },
+      {
+        "component": "footer",
+        "bytes": 16,
+        "evidence": "halo::kHaloFooterSize"
+      }
+    ],
+    "sum_bytes": 31671,
+    "sum_error_bytes": 0,
+    "stream_construction_components": {
+      "ordering_loss_bytes": 0,
+      "group_split_loss_bytes": 0,
+      "preset_loss_bytes": 0,
+      "cdc_loss_bytes": 0,
+      "tar_container_framing_effect_bytes": 5116
+    },
+    "dominant_cause": "metadata/manifest overhead, not xz stream construction"
+  },
+  "fix": {
+    "code_changed": false,
+    "reason": "The measured dominant component is zlib metadata/compact manifest overhead (+36,707 B, with +35,821 B marginal from the compact manifest). The requested safe default fixes for preset/flags, group splitting, or ordering do not apply: current solid groups already shell out to xz -9e, use one whole-corpus group, and use the same name-sorted order. Changing metadata format would require a container-format tradeoff (or lower per-file integrity data), not a contained solid-stream fix in halo_archive_cli.cpp."
+  },
+  "pass_fail": {
+    "b3": {
+      "before_bytes": 101911,
+      "after_bytes": 101911,
+      "tar_xz_9e_bytes": 70240,
+      "pass_vs_tar_xz_9e": false
+    },
+    "b4": {
+      "before_bytes": 18397,
+      "after_bytes": 18397,
+      "tar_xz_9e_bytes": 13572,
+      "pass_vs_tar_xz_9e": false,
+      "regressed": false
+    }
+  },
+  "verification": {
+    "commands": [
+      "cmake --build build/cmake-native --target halo_archive_cli",
+      "halo_archive_cli pack/verify/unpack + diff -qr for B3 default",
+      "halo_archive_cli pack/verify/unpack + diff -qr for B4 default",
+      "controlled tar/xz and concat/xz ladder under build/b3-solid-gap/"
+    ],
+    "b3_verify_ok": true,
+    "b3_diff_ok": true,
+    "b4_verify_ok": true,
+    "b4_diff_ok": true
+  }
+}

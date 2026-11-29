@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reproduce HDET1 — HALO / HDET1</title>
+  <meta name="description" content="Reproduce the HALO HDET1 Level 1 deterministic-decode matrix with the pinned GGUF model.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav" aria-label="Primary navigation">
+    <a class="nav__brand" href="index.html">HALO</a>
+    <nav class="nav__links" aria-label="Site">
+      <a href="index.html#what">What it is</a>
+      <a href="index.html#start">Get started</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="results.html">Results</a>
+      <a href="index.html#agent-access">Agent demo</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="section" aria-labelledby="reproduce-title">
+      <p class="kicker">Step 7 is the public test matrix</p>
+      <h2 id="reproduce-title">Reproduce the HDET1 deterministic-decode claim.</h2>
+      <p class="section__lede">The local proof covers x86_64 gcc cells. If your machine produces the same pinned outputs, it extends the cross-hardware evidence. If it differs, that report is valuable.</p>
+    </section>
+
+    <section class="grid2" aria-labelledby="requirements-title">
+      <article class="card">
+        <h2 id="requirements-title">Requirements</h2>
+        <ul>
+          <li><strong>Compiler:</strong> gcc or clang. The script auto-detects native gcc, native clang, i386 gcc <code>-m32</code>, and aarch64 gcc under qemu when those toolchains exist.</li>
+          <li><strong>Build tool:</strong> cmake.</li>
+          <li><strong>Runtime headroom:</strong> about 200 MB of RAM for the HDET1 Level 1 path; the measured KV cache is 189 MB at ctx 4096.</li>
+          <li><strong>Model:</strong> the pinned SmolLM2-135M-Instruct Q8_0 GGUF. No pin, no claim.</li>
+        </ul>
+        <p class="hash">5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83</p>
+      </article>
+
+      <article class="card">
+        <h2>What the script actually does</h2>
+        <p><code>tests/hdet1-golden/run_standalone_matrix.sh</code> builds llama-free Level 1 smoke targets and writes a JSON report. It emits standalone per-cell hashes; by design it does not bless or compare G1/G2/G3 goldens.</p>
+        <ul>
+          <li><code>HDET1_MODEL</code>: model path; defaults to <code>/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf</code>.</li>
+          <li><code>HDET1_STANDALONE_OUT_DIR</code>: output directory; defaults to <code>build/hdet1-standalone-matrix</code>.</li>
+          <li><code>HDET1_STANDALONE_JSON_OUT</code>: report path; defaults to <code>$HDET1_STANDALONE_OUT_DIR/standalone-matrix.json</code>.</li>
+          <li><code>HDET1_JOBS</code>: cmake build parallelism; defaults to <code>8</code>.</li>
+        </ul>
+      </article>
+    </section>
+
+    <section class="card" aria-labelledby="steps-title">
+      <h2 id="steps-title">Run it</h2>
+      <p>Replace <code>&lt;repo-url&gt;</code> with the project repository URL. The website keeps the repository link as a fixme until publication.</p>
+
+      <h3>1. Clone</h3>
+      <div class="termwin">
+        <div class="termbar"><span class="term-dot r"></span><span class="term-dot y"></span><span class="term-dot g"></span><span class="term-title">bash</span></div>
+<pre class="termbody"><code>git clone &lt;repo-url&gt; halo
+cd halo</code></pre>
+      </div>
+
+      <h3>2. Fetch the pinned GGUF</h3>
+      <div class="termwin">
+        <div class="termbar"><span class="term-dot r"></span><span class="term-dot y"></span><span class="term-dot g"></span><span class="term-title">bash</span></div>
+<pre class="termbody"><code>mkdir -p /home/admin/models/smollm2-135m
+curl -L \
+  -o /home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf \
+  https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q8_0.gguf</code></pre>
+      </div>
+
+      <h3>3. Check the pin</h3>
+      <div class="termwin">
+        <div class="termbar"><span class="term-dot r"></span><span class="term-dot y"></span><span class="term-dot g"></span><span class="term-title">bash</span></div>
+<pre class="termbody"><code>printf '%s  %s\n' \
+  5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83 \
+  /home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf | sha256sum -c -</code></pre>
+      </div>
+
+      <h3>4. Run the standalone Step 7 matrix</h3>
+      <div class="termwin">
+        <div class="termbar"><span class="term-dot r"></span><span class="term-dot y"></span><span class="term-dot g"></span><span class="term-title">bash</span></div>
+<pre class="termbody"><code>HDET1_MODEL=/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf \
+HDET1_JOBS=8 \
+tests/hdet1-golden/run_standalone_matrix.sh</code></pre>
+      </div>
+
+      <h3>5. Read the report</h3>
+      <div class="termwin">
+        <div class="termbar"><span class="term-dot r"></span><span class="term-dot y"></span><span class="term-dot g"></span><span class="term-title">bash</span></div>
+<pre class="termbody"><code>cat build/hdet1-standalone-matrix/standalone-matrix.json</code></pre>
+      </div>
+      <p>The script also accepts <code>--smoke-only</code> when you only want the integer smoke target. Full mode builds <code>halo_hdet1_int_smoke</code>, <code>halo_hdet1_gguf_smoke</code>, <code>halo_hdet1_bpe_smoke</code>, and <code>halo_hdet1_engine_smoke</code>.</p>
+    </section>
+
+    <section class="grid3" aria-labelledby="goldens-title">
+      <article class="card">
+        <h2 id="goldens-title">Golden G1</h2>
+        <p class="hash">f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc</p>
+      </article>
+      <article class="card">
+        <h2>Golden G2</h2>
+        <p class="hash">f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7</p>
+      </article>
+      <article class="card">
+        <h2>Golden G3</h2>
+        <p class="hash">da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde</p>
+      </article>
+    </section>
+
+    <section class="grid2" aria-labelledby="mismatch-title">
+      <article class="card">
+        <h2 id="mismatch-title">Your hashes differ?</h2>
+        <p>Open a GitHub issue and include exactly:</p>
+        <ul>
+          <li>compiler and compiler version,</li>
+          <li>architecture,</li>
+          <li>operating system,</li>
+          <li>the three hashes you got for G1, G2, and G3.</li>
+        </ul>
+        <p class="callout">A mismatch report is not noise. You are the cross-hardware test matrix: Step 7 is deliberately waiting for machines beyond the local x86_64 gcc host.</p>
+      </article>
+
+      <article class="card">
+        <h2>Deliberately not covered yet</h2>
+        <ul>
+          <li><span class="gate-fail">not locally verified</span> ARM / aarch64.</li>
+          <li><span class="gate-fail">not locally verified</span> clang.</li>
+          <li><span class="gate-fail">not locally verified</span> 32-bit / i386.</li>
+          <li><span class="gate-fail">deferred</span> SIMD fast paths; scalar remains the proven path until a SIMD path is bit-identical.</li>
+        </ul>
+        <p>The published deterministic-decode result is scoped to the available x86_64 gcc cells: <code>-O0</code>, <code>-O2</code>, <code>-O3 -ffast-math</code>, and UBSan.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Model pin sha <code>5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83</code></span>
+    <span>no pin, no claim.</span>
+  </footer>
+</body>
+</html>

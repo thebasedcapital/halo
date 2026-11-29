@@ -1,0 +1,122 @@
+{
+  "best": {
+    "bytes": 99554401,
+    "details": {
+      "compressed_from_frame_bytes": 107052409,
+      "description": "lane split only",
+      "frame_bytes": 107052409,
+      "lane_count": 9406,
+      "lane_raw_bytes": 103527936,
+      "lane_transformed_bytes": 103527936,
+      "manifest_bytes": 1597964,
+      "stream_count": 414,
+      "tensor_count": 272,
+      "transform": "raw",
+      "types": [
+<!-- halo synthetic version 00 file 05 -->
+        "f32",
+        "q4_K",
+        "q5_0",
+        "q6_K",
+        "q8_0"
+      ]
+    },
+    "method": "quant-lanes-raw+zstd",
+    "seconds": 30.453,
+    "verify": true
+  },
+  "best_baseline": {
+    "bytes": 101902308,
+    "details": {
+      "scope": "original GGUF bytes"
+    },
+    "method": "original+zstd",
+    "seconds": 31.533,
+    "verify": true
+  },
+  "best_lane": {
+    "bytes": 99554401,
+    "details": {
+      "compressed_from_frame_bytes": 107052409,
+      "description": "lane split only",
+      "frame_bytes": 107052409,
+      "lane_count": 9406,
+      "lane_raw_bytes": 103527936,
+      "lane_transformed_bytes": 103527936,
+      "manifest_bytes": 1597964,
+      "stream_count": 414,
+      "tensor_count": 272,
+      "transform": "raw",
+      "types": [
+        "f32",
+        "q4_K",
+        "q5_0",
+        "q6_K",
+        "q8_0"
+      ]
+    },
+    "method": "quant-lanes-raw+zstd",
+    "seconds": 30.453,
+    "verify": true
+  },
+  "compressors": [
+    "zstd"
+  ],
+  "date": "2026-07-06",
+  "gguf": {
+    "alignment": 32,
+    "data_offset": 1785952,
+    "tensor_count": 272,
+    "type_histogram": {
+      "f32": 61,
+      "q4_K": 16,
+      "q5_0": 166,
+      "q6_K": 14,
+      "q8_0": 15
+    },
+    "version": 3
+  },
+  "lane_delta_vs_best_baseline_bytes": 2347907,
+  "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+  "raw_bytes": 105454432,
+  "rows": [
+    {
+      "bytes": 101902308,
+      "details": {
+        "scope": "original GGUF bytes"
+      },
+      "method": "original+zstd",
+      "seconds": 31.533,
+      "verify": true
+    },
+    {
+      "bytes": 99554401,
+      "details": {
+        "compressed_from_frame_bytes": 107052409,
+        "description": "lane split only",
+        "frame_bytes": 107052409,
+        "lane_count": 9406,
+        "lane_raw_bytes": 103527936,
+        "lane_transformed_bytes": 103527936,
+        "manifest_bytes": 1597964,
+        "stream_count": 414,
+        "tensor_count": 272,
+        "transform": "raw",
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "method": "quant-lanes-raw+zstd",
+      "seconds": 30.453,
+      "verify": true
+    }
+  ],
+  "transforms": [
+    "raw"
+  ],
+  "verdict": "quant-lane transforms are byte-exact; benchmark decides whether they beat original-byte compression"
+}

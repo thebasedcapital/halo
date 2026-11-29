@@ -1,0 +1,76 @@
+{
+  "benchmark": "hrr-pq-search-side-index",
+  "seed": 20260706,
+  "corpus": {
+    "path": "/home/admin/halo/benchmarks/enwik8_1mb",
+    "raw_bytes": 1000000,
+    "chunks": 977,
+    "chunk_bytes": 1024
+  },
+  "protocol": {
+    "queries": 256,
+    "query_tokens": 24,
+    "negative_queries": 256,
+    "target_recall_at_10": 0.9,
+    "false_positive_min_overlap": 0.25,
+    "top_ks": [
+      1,
+      5,
+      10
+    ]
+  },
+  "results": [
+    {
+      "method": "simhash256",
+      "index_bytes": 35236,
+      "bytes_per_indexed_mib": 36947.623936,
+      "build_seconds": 0.6008733259513974,
+      "query_ms_per_query": 0.3833130467683077,
+      "recall_at_1": 0.55859375,
+      "recall_at_5": 0.76953125,
+      "recall_at_10": 0.828125,
+      "top10_false_positive_share": 0.383984375,
+      "positive_accept_threshold": 0.6357421875,
+      "negative_accept_rate_at_threshold": 0.00390625
+    },
+    {
+      "method": "hdc1024",
+      "index_bytes": 129028,
+      "bytes_per_indexed_mib": 135295.664128,
+      "build_seconds": 1.1834963799919933,
+      "query_ms_per_query": 0.7967707188072382,
+      "recall_at_1": 0.79296875,
+      "recall_at_5": 0.89453125,
+      "recall_at_10": 0.921875,
+      "top10_false_positive_share": 0.334375,
+      "positive_accept_threshold": 0.63525390625,
+      "negative_accept_rate_at_threshold": 0.0
+    },
+    {
+      "method": "pq128x16-k16",
+      "index_bytes": 15948,
+      "bytes_per_indexed_mib": 16722.690048,
+      "build_seconds": 0.2649744360242039,
+      "query_ms_per_query": 0.2632310352055356,
+      "recall_at_1": 0.38671875,
+      "recall_at_5": 0.65234375,
+      "recall_at_10": 0.734375,
+      "top10_false_positive_share": 0.359765625,
+      "positive_accept_threshold": 0.22348175942897797,
+      "negative_accept_rate_at_threshold": 0.16796875
+    }
+  ],
+  "best": {
+    "method": "hdc1024",
+    "index_bytes": 129028,
+    "bytes_per_indexed_mib": 135295.664128,
+    "build_seconds": 1.1834963799919933,
+    "query_ms_per_query": 0.7967707188072382,
+    "recall_at_1": 0.79296875,
+    "recall_at_5": 0.89453125,
+    "recall_at_10": 0.921875,
+    "top10_false_positive_share": 0.334375,
+    "positive_accept_threshold": 0.63525390625,
+    "negative_accept_rate_at_threshold": 0.0
+  }
+}

@@ -1,0 +1,296 @@
+{
+  "date": "2026-07-06",
+  "frame_stats": {
+    "frame_bytes": 105524649,
+    "manifest_bytes": 70205,
+    "stream_count": 19,
+    "tensor_count": 272,
+    "types": [
+      "f32",
+      "q4_K",
+      "q5_0",
+      "q6_K",
+      "q8_0"
+    ]
+  },
+  "manifest": {
+    "manifest_bytes": 70205,
+    "stream_count": 19,
+    "tensor_count": 272
+  },
+  "mode": "quant-split",
+  "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+  "streams": [
+    {
+      "entropy": {
+        "bit_density": 0.48702,
+        "byte_entropy_bits": 7.97322,
+        "byte_entropy_floor": 38908282,
+        "nibble_entropy_bits": 3.98667
+      },
+      "name": "tensor/q5_0/qs",
+      "raw_bytes": 39038976,
+      "xz_bytes": 39036532,
+      "xz_seconds": 13.352,
+      "zstd_bytes": 39031712,
+      "zstd_seconds": 10.487
+    },
+    {
+      "entropy": {
+        "bit_density": 0.49683,
+        "byte_entropy_bits": 7.47328,
+        "byte_entropy_floor": 27893874,
+        "nibble_entropy_bits": 3.88198
+      },
+      "name": "tensor/q8_0/qs",
+      "raw_bytes": 29859840,
+      "xz_bytes": 28240196,
+      "xz_seconds": 9.739,
+      "zstd_bytes": 28011315,
+      "zstd_seconds": 7.15
+    },
+    {
+      "entropy": {
+        "bit_density": 0.51613,
+        "byte_entropy_bits": 7.99394,
+        "byte_entropy_floor": 9752346,
+        "nibble_entropy_bits": 3.99699
+      },
+      "name": "tensor/q5_0/qh",
+      "raw_bytes": 9759744,
+      "xz_bytes": 9760288,
+      "xz_seconds": 2.495,
+      "zstd_bytes": 9759638,
+      "zstd_seconds": 1.85
+    },
+    {
+      "entropy": {
+        "bit_density": 0.49533,
+        "byte_entropy_bits": 7.71614,
+        "byte_entropy_floor": 6826743,
+        "nibble_entropy_bits": 3.85808
+      },
+      "name": "tensor/q4_K/qs",
+      "raw_bytes": 7077888,
+      "xz_bytes": 6914376,
+      "xz_seconds": 1.772,
+      "zstd_bytes": 6857135,
+      "zstd_seconds": 1.28
+    },
+    {
+      "entropy": {
+        "bit_density": 0.47637,
+        "byte_entropy_bits": 7.96702,
+        "byte_entropy_floor": 6167623,
+        "nibble_entropy_bits": 3.98352
+      },
+      "name": "tensor/q6_K/ql",
+      "raw_bytes": 6193152,
+      "xz_bytes": 6193520,
+      "xz_seconds": 1.543,
+      "zstd_bytes": 6193306,
+      "zstd_seconds": 1.034
+    },
+    {
+      "entropy": {
+        "bit_density": 0.45916,
+        "byte_entropy_bits": 6.75894,
+        "byte_entropy_floor": 4122846,
+        "nibble_entropy_bits": 3.73103
+      },
+      "name": "tensor/q5_0/d",
+      "raw_bytes": 4879872,
+      "xz_bytes": 3850784,
+      "xz_seconds": 1.375,
+      "zstd_bytes": 4129990,
+      "zstd_seconds": 1.036
+    },
+    {
+      "entropy": {
+        "bit_density": 0.47556,
+        "byte_entropy_bits": 7.50994,
+        "byte_entropy_floor": 2906886,
+        "nibble_entropy_bits": 3.755
+      },
+      "name": "tensor/q6_K/qh",
+      "raw_bytes": 3096576,
+      "xz_bytes": 2950176,
+      "xz_seconds": 0.762,
+      "zstd_bytes": 2918819,
+      "zstd_seconds": 0.503
+    },
+    {
+      "entropy": {
+        "bit_density": 0.43309,
+        "byte_entropy_bits": 5.97713,
+        "byte_entropy_floor": 1394345,
+        "nibble_entropy_bits": 3.59491
+      },
+      "name": "tensor/q8_0/d",
+      "raw_bytes": 1866240,
+      "xz_bytes": 1061324,
+      "xz_seconds": 0.782,
+      "zstd_bytes": 1352467,
+      "zstd_seconds": 0.618
+    },
+    {
+      "entropy": {
+        "bit_density": 0.47758,
+        "byte_entropy_bits": 7.25917,
+        "byte_entropy_floor": 702456,
+        "nibble_entropy_bits": 3.8983
+      },
+      "name": "tensor/q6_K/scales",
+      "raw_bytes": 774144,
+      "xz_bytes": 708332,
+      "xz_seconds": 0.227,
+      "zstd_bytes": 706601,
+      "zstd_seconds": 0.166
+    },
+    {
+      "entropy": {
+        "bit_density": 0.62637,
+        "byte_entropy_bits": 7.1954,
+        "byte_entropy_floor": 596816,
+        "nibble_entropy_bits": 3.72159
+      },
+      "name": "tensor/q4_K/scales",
+      "raw_bytes": 663552,
+      "xz_bytes": 601288,
+      "xz_seconds": 0.191,
+      "zstd_bytes": 600056,
+      "zstd_seconds": 0.151
+    },
+    {
+      "entropy": {
+        "bit_density": 0.22232,
+        "byte_entropy_bits": 3.74171,
+        "byte_entropy_floor": 835315,
+        "nibble_entropy_bits": 2.54169
+      },
+      "name": "meta/prefix",
+      "raw_bytes": 1785952,
+      "xz_bytes": 425076,
+      "xz_seconds": 0.716,
+      "zstd_bytes": 437843,
+      "zstd_seconds": 0.72
+    },
+    {
+      "entropy": {
+        "bit_density": 0.39028,
+        "byte_entropy_bits": 6.34752,
+        "byte_entropy_floor": 175497,
+        "nibble_entropy_bits": 3.6417
+      },
+      "name": "tensor/q4_K/dm",
+      "raw_bytes": 221184,
+      "xz_bytes": 156836,
+      "xz_seconds": 0.093,
+      "zstd_bytes": 175599,
+      "zstd_seconds": 0.1
+    },
+    {
+      "entropy": {
+        "bit_density": 0.38283,
+        "byte_entropy_bits": 6.39746,
+        "byte_entropy_floor": 77384,
+        "nibble_entropy_bits": 3.50051
+      },
+      "name": "tensor/q6_K/d",
+      "raw_bytes": 96768,
+      "xz_bytes": 72540,
+      "xz_seconds": 0.062,
+      "zstd_bytes": 77709,
+      "zstd_seconds": 0.084
+    },
+    {
+      "entropy": {
+        "bit_density": 0.49557,
+        "byte_entropy_bits": 7.68643,
+        "byte_entropy_floor": 33759,
+        "nibble_entropy_bits": 3.91953
+      },
+      "name": "tensor/f32/byte2",
+      "raw_bytes": 35136,
+      "xz_bytes": 31784,
+      "xz_seconds": 0.046,
+      "zstd_bytes": 33978,
+      "zstd_seconds": 0.05
+    },
+    {
+      "entropy": {
+        "bit_density": 0.62869,
+        "byte_entropy_bits": 0.82582,
+        "byte_entropy_floor": 3627,
+        "nibble_entropy_bits": 1.43551
+      },
+      "name": "tensor/f32/byte3",
+      "raw_bytes": 35136,
+      "xz_bytes": 2052,
+      "xz_seconds": 0.041,
+      "zstd_bytes": 2010,
+      "zstd_seconds": 0.071
+    },
+    {
+      "entropy": {
+        "bit_density": 0.0,
+        "byte_entropy_bits": -0.0,
+        "byte_entropy_floor": 0,
+        "nibble_entropy_bits": -0.0
+      },
+      "name": "tensor/f32/byte0",
+      "raw_bytes": 35136,
+      "xz_bytes": 132,
+      "xz_seconds": 0.003,
+      "zstd_bytes": 22,
+      "zstd_seconds": 0.055
+    },
+    {
+      "entropy": {
+        "bit_density": 0.0,
+        "byte_entropy_bits": -0.0,
+        "byte_entropy_floor": 0,
+        "nibble_entropy_bits": -0.0
+      },
+      "name": "tensor/f32/byte1",
+      "raw_bytes": 35136,
+      "xz_bytes": 132,
+      "xz_seconds": 0.006,
+      "zstd_bytes": 22,
+      "zstd_seconds": 0.045
+    },
+    {
+      "entropy": {
+        "bit_density": 0.0,
+        "byte_entropy_bits": 0.0,
+        "byte_entropy_floor": 0,
+        "nibble_entropy_bits": 0.0
+      },
+      "name": "meta/suffix",
+      "raw_bytes": 0,
+      "xz_bytes": 32,
+      "xz_seconds": 0.002,
+      "zstd_bytes": 13,
+      "zstd_seconds": 0.003
+    },
+    {
+      "entropy": {
+        "bit_density": 0.0,
+        "byte_entropy_bits": 0.0,
+        "byte_entropy_floor": 0,
+        "nibble_entropy_bits": 0.0
+      },
+      "name": "tensor/padding",
+      "raw_bytes": 0,
+      "xz_bytes": 32,
+      "xz_seconds": 0.001,
+      "zstd_bytes": 13,
+      "zstd_seconds": 0.002
+    }
+  ],
+  "totals": {
+    "raw_stream_bytes": 105454432,
+    "xz_stream_sum_bytes": 100005432,
+    "zstd_stream_sum_bytes": 100288248
+  }
+}

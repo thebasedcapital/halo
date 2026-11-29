@@ -1,0 +1,16 @@
+
+hello
+The quick brown fox
+HALO deterministic coding
+integer inference
+SmolLM2
+compression test
+Once upon a time
+0123456789
+symbols !@#$%^&*()
+newlines\nare\nhere
+unicode: cafe
+short
+a longer prompt with several words
+rANS frequency table
+final golden prompt

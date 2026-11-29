@@ -1,0 +1,424 @@
+{
+  "acceptance": {
+    "1_matrix_and_float_freedom": "PASS",
+    "2_hln6_roundtrip_pinned_slices": "PASS",
+    "3_ratio_cost_measured": "PASS",
+    "4_v1_back_compat_decode": "PASS"
+  },
+  "date": "2026-07-09",
+  "design": "benchmarks/hdet1-design.md",
+  "fast_math_invariance": true,
+  "float_audit": {
+    "hits": [],
+    "pass": true,
+    "paths": [
+      "native/halo_det_infer.cpp",
+      "native/halo_det_infer.hpp"
+    ]
+  },
+  "g1_all_available_cells_match": true,
+  "g2_all_available_cells_match": true,
+  "g3_all_available_cells_match": true,
+  "hdet1": {
+    "backend": "standalone-hdet1-level1",
+    "det_spec_version": 2,
+    "model_sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83"
+  },
+  "host": {
+    "machine": "x86_64",
+    "python": "3.12.3",
+    "system": "Linux"
+  },
+  "inputs": {
+    "b2_three_file_slice": {
+      "canonical_tar_sha256": "d75753c88273aaa02185e19c028c5c047d990e7253a42c6554ef0da3cc6bacbf",
+      "path": "build/b2-qwen-preflight-corpus",
+      "raw_bytes": 14231,
+      "tree_name": "b2-qwen-preflight-corpus"
+    },
+    "enwik8_20k": {
+      "length": 20480,
+      "offset": 0,
+      "path": "build/hdet1-matrix/enwik8_20k_0_20480.bin",
+      "sha256": "3b782879dbc3379119e920d6d790257227aacffee979adca9e8d48112929675a",
+      "source": "benchmarks/enwik8_100k"
+    },
+    "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf"
+  },
+  "level1_gate_b": {
+    "percent": 95.833,
+    "status": "PASS",
+    "top1_agreement": "184/192"
+  },
+  "matrix": [
+    {
+      "arch": "x86_64",
+      "backend": "standalone-hdet1-level1",
+      "codec": "HLN6",
+      "compiler": "gcc",
+      "compiler_version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+      "det_spec_version": 2,
+      "executable": "build/hdet1-matrix/build/gcc-O0/halo_det_golden + build/hdet1-matrix/build/gcc-O0/halo_det_roundtrip",
+      "flags": "-O0",
+      "flags_label": "O0",
+      "g1_expected_match": true,
+      "g1_prompt_hashes": [
+        "2ce905b9608138f9c48e9af12287faba3479c14b49ff5a375c1e95b253a1fe9e",
+        "def83da36b3c781d925363720e7db443bcf85a13e61936469387ee41be97cf33",
+        "294e00a9dd58c7673d152e3293eb75d91cb6151c630b849e5ff506a2f7375834",
+        "7e94ea5b28362559e69d7b60b43b095f4375a876a2506519ed9339dcfc768726",
+        "c6c0720c660bb8ca9ec1e8204666602bc8517f9626d6522a4899af76d95f30a8",
+        "f6f7b4e286ac3f43132735cd65d6e3e465e0ce9bacc6a0e6e5e76f3f6f63d78e",
+        "cf4bc96f5e7a9fbd7179a9effc9f4dd2f12b4a100080cb9c4ad34ce323958a94",
+        "a6162446a0417d8d96382c5d9f9a279242df77be875daf187b7ff77c80629cbb",
+        "27fa411b2d80384bcb1f56fc8780487072442a77af8011259035f4780fe41c9c",
+        "6c4fd49b0ef2113170f889970b67c369d46b77861605b837324b8615536d8e80",
+        "c036f829b96e54d482ae1e614ae5144aa2ef684d42fc117cc56fe00202e86a49",
+        "bea211f7debf9e9ff487572783b43da62096ea9e56f2568eccbb747f0485850f",
+        "74dece2a3081e67f5a493edba0b01b369782db94d7f8dddc9e6884c29818774f",
+        "8c88fed864db6e121597233c71a2331dff060d6e44396d762e4ff1b47d36510c",
+        "1de352ad6e215c5c84881715db544e4d79b66ed9a3f5b7ab64f9db763595968a",
+        "8df5329e64106adf74ae1adfaa8c0fb7e2afab3cf1f630b3de8817d4dd6606fe"
+      ],
+      "g2_expected_match": true,
+      "g3_roundtrip_ok": true,
+      "hashes": {
+        "G1": "f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc",
+        "G2": "f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7",
+        "G3": "da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde"
+      },
+      "id": "gcc-O0",
+      "model_sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+      "seconds": 771.6232314109802,
+      "status": "pass",
+      "targets": [
+        "halo_det_golden",
+        "bench-hdet1",
+        "halo_det_roundtrip"
+      ]
+    },
+    {
+      "arch": "x86_64",
+      "backend": "standalone-hdet1-level1",
+      "codec": "HLN6",
+      "compiler": "gcc",
+      "compiler_version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+      "det_spec_version": 2,
+      "executable": "build/hdet1-matrix/build/gcc-O2/halo_det_golden + build/hdet1-matrix/build/gcc-O2/halo_det_roundtrip",
+      "flags": "-O2",
+      "flags_label": "O2",
+      "g1_expected_match": true,
+      "g1_prompt_hashes": [
+        "2ce905b9608138f9c48e9af12287faba3479c14b49ff5a375c1e95b253a1fe9e",
+        "def83da36b3c781d925363720e7db443bcf85a13e61936469387ee41be97cf33",
+        "294e00a9dd58c7673d152e3293eb75d91cb6151c630b849e5ff506a2f7375834",
+        "7e94ea5b28362559e69d7b60b43b095f4375a876a2506519ed9339dcfc768726",
+        "c6c0720c660bb8ca9ec1e8204666602bc8517f9626d6522a4899af76d95f30a8",
+        "f6f7b4e286ac3f43132735cd65d6e3e465e0ce9bacc6a0e6e5e76f3f6f63d78e",
+        "cf4bc96f5e7a9fbd7179a9effc9f4dd2f12b4a100080cb9c4ad34ce323958a94",
+        "a6162446a0417d8d96382c5d9f9a279242df77be875daf187b7ff77c80629cbb",
+        "27fa411b2d80384bcb1f56fc8780487072442a77af8011259035f4780fe41c9c",
+        "6c4fd49b0ef2113170f889970b67c369d46b77861605b837324b8615536d8e80",
+        "c036f829b96e54d482ae1e614ae5144aa2ef684d42fc117cc56fe00202e86a49",
+        "bea211f7debf9e9ff487572783b43da62096ea9e56f2568eccbb747f0485850f",
+        "74dece2a3081e67f5a493edba0b01b369782db94d7f8dddc9e6884c29818774f",
+        "8c88fed864db6e121597233c71a2331dff060d6e44396d762e4ff1b47d36510c",
+        "1de352ad6e215c5c84881715db544e4d79b66ed9a3f5b7ab64f9db763595968a",
+        "8df5329e64106adf74ae1adfaa8c0fb7e2afab3cf1f630b3de8817d4dd6606fe"
+      ],
+      "g2_expected_match": true,
+      "g3_roundtrip_ok": true,
+      "hashes": {
+        "G1": "f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc",
+        "G2": "f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7",
+        "G3": "da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde"
+      },
+      "id": "gcc-O2",
+      "model_sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+      "seconds": 773.9828791618347,
+      "status": "pass",
+      "targets": [
+        "halo_det_golden",
+        "bench-hdet1",
+        "halo_det_roundtrip"
+      ]
+    },
+    {
+      "arch": "x86_64",
+      "backend": "standalone-hdet1-level1",
+      "codec": "HLN6",
+      "compiler": "gcc",
+      "compiler_version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+      "det_spec_version": 2,
+      "executable": "build/hdet1-matrix/build/gcc-O3_fast_math/halo_det_golden + build/hdet1-matrix/build/gcc-O3_fast_math/halo_det_roundtrip",
+      "flags": "-O3 -ffast-math",
+      "flags_label": "O3_fast_math",
+      "g1_expected_match": true,
+      "g1_prompt_hashes": [
+        "2ce905b9608138f9c48e9af12287faba3479c14b49ff5a375c1e95b253a1fe9e",
+        "def83da36b3c781d925363720e7db443bcf85a13e61936469387ee41be97cf33",
+        "294e00a9dd58c7673d152e3293eb75d91cb6151c630b849e5ff506a2f7375834",
+        "7e94ea5b28362559e69d7b60b43b095f4375a876a2506519ed9339dcfc768726",
+        "c6c0720c660bb8ca9ec1e8204666602bc8517f9626d6522a4899af76d95f30a8",
+        "f6f7b4e286ac3f43132735cd65d6e3e465e0ce9bacc6a0e6e5e76f3f6f63d78e",
+        "cf4bc96f5e7a9fbd7179a9effc9f4dd2f12b4a100080cb9c4ad34ce323958a94",
+        "a6162446a0417d8d96382c5d9f9a279242df77be875daf187b7ff77c80629cbb",
+        "27fa411b2d80384bcb1f56fc8780487072442a77af8011259035f4780fe41c9c",
+        "6c4fd49b0ef2113170f889970b67c369d46b77861605b837324b8615536d8e80",
+        "c036f829b96e54d482ae1e614ae5144aa2ef684d42fc117cc56fe00202e86a49",
+        "bea211f7debf9e9ff487572783b43da62096ea9e56f2568eccbb747f0485850f",
+        "74dece2a3081e67f5a493edba0b01b369782db94d7f8dddc9e6884c29818774f",
+        "8c88fed864db6e121597233c71a2331dff060d6e44396d762e4ff1b47d36510c",
+        "1de352ad6e215c5c84881715db544e4d79b66ed9a3f5b7ab64f9db763595968a",
+        "8df5329e64106adf74ae1adfaa8c0fb7e2afab3cf1f630b3de8817d4dd6606fe"
+      ],
+      "g2_expected_match": true,
+      "g3_roundtrip_ok": true,
+      "hashes": {
+        "G1": "f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc",
+        "G2": "f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7",
+        "G3": "da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde"
+      },
+      "id": "gcc-O3_fast_math",
+      "model_sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+      "seconds": 788.0324008464813,
+      "status": "pass",
+      "targets": [
+        "halo_det_golden",
+        "bench-hdet1",
+        "halo_det_roundtrip"
+      ]
+    }
+  ],
+  "ratio_benchmark": [
+    {
+      "corpus": "b2_three_file_slice",
+      "float_hln5_lambda0": {
+        "available": true,
+        "bytes": 2516,
+        "cmd": [
+          "/home/admin/halo/build/cmake-native/halo_llama_roundtrip",
+          "bench-hln5",
+          "-m",
+          "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf",
+          "-i",
+          "/home/admin/halo/build/b2-qwen-preflight-corpus",
+          "--ctx",
+          "1025",
+          "--block",
+          "1024",
+          "--hln5-lambda",
+          "0",
+          "--hln5-skip-gate",
+          "--json-out",
+          "/home/admin/halo/build/hdet1-matrix/bench-hln5-lambda0-b2_three_file_slice.json"
+        ],
+        "json": {
+          "block": 1024,
+          "ctx": 1025,
+          "date": "2026-07-09",
+          "hln5_conf": 0.5,
+          "hln5_k": 8,
+          "hln5_lambda": 0,
+          "hln5_thresh": 0.5,
+          "input": "/home/admin/halo/build/b2-qwen-preflight-corpus",
+          "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf",
+          "prefix_baseline_enwik8_100k_bytes": 11506,
+          "raw_bytes": 14231,
+          "results": [
+            {
+              "byte_exact": true,
+              "bytes": 2516,
+              "dec_seconds": 42.0383368,
+              "enc_seconds": 42.0028189,
+              "mode": "HLN5 retrieval"
+            }
+          ],
+          "retrieval_delta_bytes_vs_lambda0": null,
+          "tool": "halo_llama_roundtrip bench-hln5"
+        },
+        "returncode": 0,
+        "seconds": 84.7130606174469,
+        "stdout_tail": "{\n  \"date\":\"2026-07-09\",\n  \"tool\":\"halo_llama_roundtrip bench-hln5\",\n  \"input\":\"/home/admin/halo/build/b2-qwen-preflight-corpus\",\n  \"model\":\"/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf\",\n  \"raw_bytes\":14231,\n  \"ctx\":1025,\n  \"block\":1024,\n  \"hln5_lambda\":0,\n  \"hln5_k\":8,\n  \"hln5_thresh\":0.5,\n  \"hln5_conf\":0.5,\n  \"prefix_baseline_enwik8_100k_bytes\":11506,\n  \"retrieval_delta_bytes_vs_lambda0\":null,\n  \"results\":[\n    {\"mode\":\"HLN5 retrieval\",\"bytes\":2516,\"enc_seconds\":42.0028189,\"dec_seconds\":42.0383368,\"byte_exact\":true}\n  ]\n}\n"
+      },
+      "hln6": {
+        "available": true,
+        "bytes": 3249,
+        "cmd": [
+          "/home/admin/halo/build/hdet1-matrix/build/gcc-O0/halo_det_roundtrip",
+          "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf",
+          "/home/admin/halo/build/hdet1-matrix/b2_three_file_slice.concat.bin",
+          "1024"
+        ],
+        "json": {
+          "blob_bytes": 3249,
+          "blob_sha256": "8edf1411c8430766549c7d7dc07f3f3d99f24baa7252ffb13bdd51d11880a995",
+          "block_size": 1024,
+          "codec": "HLN6",
+          "decode_seconds": 711.81242,
+          "decode_tokens_per_second": 7.19993056,
+          "det_spec_version": 2,
+          "encode_seconds": 712.335455,
+          "encode_tokens_per_second": 7.19464399,
+          "model_sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+          "raw_bytes": 14231,
+          "roundtrip_ok": true,
+          "token_count": 5125,
+          "tool": "halo_det_roundtrip"
+        },
+        "seconds": 1425.3283622264862,
+        "stdout_tail": "{\"tool\":\"halo_det_roundtrip\",\"codec\":\"HLN6\",\"det_spec_version\":2,\"model_sha256\":\"5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83\",\"raw_bytes\":14231,\"blob_bytes\":3249,\"token_count\":5125,\"block_size\":1024,\"encode_seconds\":712.335455,\"decode_seconds\":711.81242,\"encode_tokens_per_second\":7.19464399,\"decode_tokens_per_second\":7.19993056,\"blob_sha256\":\"8edf1411c8430766549c7d7dc07f3f3d99f24baa7252ffb13bdd51d11880a995\",\"roundtrip_ok\":true}\n"
+      },
+      "input": "build/b2-qwen-preflight-corpus",
+      "portability_tax": {
+        "bytes_delta": 733,
+        "percent_vs_float": 29.133545310015908
+      },
+      "raw_bytes": 14231,
+      "xz_9e": {
+        "bytes": 5480,
+        "raw_bytes": 14231
+      }
+    },
+    {
+      "corpus": "enwik8_20k",
+      "float_hln5_lambda0": {
+        "available": true,
+        "bytes": 2395,
+        "cmd": [
+          "/home/admin/halo/build/cmake-native/halo_llama_roundtrip",
+          "bench-hln5",
+          "-m",
+          "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf",
+          "-i",
+          "/home/admin/halo/build/hdet1-matrix/enwik8_20k_0_20480.bin",
+          "--ctx",
+          "1025",
+          "--block",
+          "1024",
+          "--hln5-lambda",
+          "0",
+          "--hln5-skip-gate",
+          "--json-out",
+          "/home/admin/halo/build/hdet1-matrix/bench-hln5-lambda0-enwik8_20k.json"
+        ],
+        "json": {
+          "block": 1024,
+          "ctx": 1025,
+          "date": "2026-07-09",
+          "hln5_conf": 0.5,
+          "hln5_k": 8,
+          "hln5_lambda": 0,
+          "hln5_thresh": 0.5,
+          "input": "/home/admin/halo/build/hdet1-matrix/enwik8_20k_0_20480.bin",
+          "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf",
+          "prefix_baseline_enwik8_100k_bytes": 11506,
+          "raw_bytes": 20480,
+          "results": [
+            {
+              "byte_exact": true,
+              "bytes": 2395,
+              "dec_seconds": 47.6556341,
+              "enc_seconds": 47.8409947,
+              "mode": "HLN5 retrieval"
+            }
+          ],
+          "retrieval_delta_bytes_vs_lambda0": null,
+          "tool": "halo_llama_roundtrip bench-hln5"
+        },
+        "returncode": 0,
+        "seconds": 96.149578332901,
+        "stdout_tail": "{\n  \"date\":\"2026-07-09\",\n  \"tool\":\"halo_llama_roundtrip bench-hln5\",\n  \"input\":\"/home/admin/halo/build/hdet1-matrix/enwik8_20k_0_20480.bin\",\n  \"model\":\"/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf\",\n  \"raw_bytes\":20480,\n  \"ctx\":1025,\n  \"block\":1024,\n  \"hln5_lambda\":0,\n  \"hln5_k\":8,\n  \"hln5_thresh\":0.5,\n  \"hln5_conf\":0.5,\n  \"prefix_baseline_enwik8_100k_bytes\":11506,\n  \"retrieval_delta_bytes_vs_lambda0\":null,\n  \"results\":[\n    {\"mode\":\"HLN5 retrieval\",\"bytes\":2395,\"enc_seconds\":47.8409947,\"dec_seconds\":47.6556341,\"byte_exact\":true}\n  ]\n}\n"
+      },
+      "hln6": {
+        "available": true,
+        "bytes": 3316,
+        "cmd": [
+          "/home/admin/halo/build/hdet1-matrix/build/gcc-O0/halo_det_roundtrip",
+          "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf",
+          "/home/admin/halo/build/hdet1-matrix/enwik8_20k_0_20480.bin",
+          "1024"
+        ],
+        "json": {
+          "blob_bytes": 3316,
+          "blob_sha256": "2db4bc1d1d2a872a8439f1fd0ae8166b89dd022f0a4dc9a215d4bf4eebbe36fb",
+          "block_size": 1024,
+          "codec": "HLN6",
+          "decode_seconds": 825.82199,
+          "decode_tokens_per_second": 7.23763726,
+          "det_spec_version": 2,
+          "encode_seconds": 827.496755,
+          "encode_tokens_per_second": 7.22298905,
+          "model_sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+          "raw_bytes": 20480,
+          "roundtrip_ok": true,
+          "token_count": 5977,
+          "tool": "halo_det_roundtrip"
+        },
+        "seconds": 1654.5483601093292,
+        "stdout_tail": "{\"tool\":\"halo_det_roundtrip\",\"codec\":\"HLN6\",\"det_spec_version\":2,\"model_sha256\":\"5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83\",\"raw_bytes\":20480,\"blob_bytes\":3316,\"token_count\":5977,\"block_size\":1024,\"encode_seconds\":827.496755,\"decode_seconds\":825.82199,\"encode_tokens_per_second\":7.22298905,\"decode_tokens_per_second\":7.23763726,\"blob_sha256\":\"2db4bc1d1d2a872a8439f1fd0ae8166b89dd022f0a4dc9a215d4bf4eebbe36fb\",\"roundtrip_ok\":true}\n"
+      },
+      "input": "build/hdet1-matrix/enwik8_20k_0_20480.bin",
+      "portability_tax": {
+        "bytes_delta": 921,
+        "percent_vs_float": 38.455114822546975
+      },
+      "raw_bytes": 20480,
+      "xz_9e": {
+        "bytes": 7564,
+        "raw_bytes": 20480
+      }
+    }
+  ],
+  "schema": 1,
+  "status": "PASS \u2014 HDET1 Level 1 standalone zero-float DetSession cutover on available host cells",
+  "toolchains": {
+    "aarch64": {
+      "available": false,
+      "cc": null,
+      "cxx": null,
+      "qemu": null
+    },
+    "x86_64": [
+      {
+        "available": true,
+        "cc": "/usr/bin/gcc",
+        "cxx": "/usr/bin/g++",
+        "label": "gcc",
+        "version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+      },
+      {
+        "available": false,
+        "cc": "",
+        "cxx": "clang++",
+        "label": "clang",
+        "version": null
+      }
+    ]
+  },
+  "ubsan": {
+    "cell": "gcc-O0-ubsan",
+    "hashes": {
+      "G1": "f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc",
+      "G2": "f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7",
+      "G3": "da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde"
+    },
+    "seconds": 4435.5615911483765,
+    "status": "pass",
+    "targets": [
+      "halo_det_golden",
+      "bench-hdet1",
+      "halo_det_roundtrip"
+    ]
+  },
+  "v1_back_compat": {
+    "blob": "build/hdet1-v1-g2-hln6.blob",
+    "blob_sha256": "33c27ea127fbf6e7c42858ad037815c854e35ec26be1693f0e07cf479231a913",
+    "command": "build/hdet1_v1_decode_check /home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf build/hdet1-v1-g2-hln6.blob tests/hdet1-golden/g2-block.txt 1024",
+    "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+    "raw": "tests/hdet1-golden/g2-block.txt",
+    "raw_bytes": 4096,
+    "status": "PASS",
+    "token_count": 1876
+  }
+}

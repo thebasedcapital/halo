@@ -1,0 +1,32 @@
+# Environments / OS
+.venv/
+.DS_Store
+.soulforge/
+
+# Build output
+build/
+
+# LaTeX intermediates (papers keep .tex + .pdf; everything else regenerates)
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.xdv
+*.synctex.gz
+*.toc
+*.bbl
+*.blg
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Cloudflare Wrangler local state
+.wrangler/
+
+# Large external HuggingFace LoRA weights (>50 MB; fetched on demand by halo_weight_research)
+benchmarks/corpora/real-safetensors-lora/tiny-aya-earth-em-code-adapter_model.safetensors
+benchmarks/corpora/real-safetensors-lora/tiny-aya-water-em-medical-adapter_model.safetensors
+benchmarks/corpora/real-safetensors-lora/plateforme-ia-lora-adapter_model.safetensors
+benchmarks/corpora/real-safetensors-lora/talant-tiny-extra-adapter_model.safetensors

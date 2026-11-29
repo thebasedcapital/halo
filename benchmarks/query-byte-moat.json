@@ -1,0 +1,151 @@
+{
+  "date": "2026-07-07",
+  "build": {
+    "command": "cmake --build build/cmake-native --target halo_cli halo_archive_cli halo_container_cli",
+    "ok": true
+  },
+  "commands": {
+    "small_pack": "build/halo_archive_cli pack build/moat_corpus_small build/moat_small.current.halo --codec deflate --index",
+    "small_verify": "build/cmake-native/halo_cli verify build/moat_small.halo",
+    "small_unpack": "build/cmake-native/halo_cli unpack build/moat_small.halo build/moat_small_unpack --overwrite",
+    "small_diff": "diff -r build/moat_corpus_small build/moat_small_unpack",
+    "small_zip_pack": "cd build && zip -9 -qr moat_small.zip moat_corpus_small",
+    "small_zip_unpack": "cd build && unzip -q moat_small.zip -d moat_zip_unpacked",
+    "small_zip_diff": "cd build && diff -r moat_corpus_small moat_zip_unpacked/moat_corpus_small",
+    "big_pack": "build/halo_archive_cli pack build/moat_corpus_big build/moat_big.current.halo --codec deflate --index",
+    "small_lexical_query": "build/halo_container_cli query build/moat_small.current.halo \"halo archive\" --limit 5 --no-hrr",
+    "small_hrr_query": "build/halo_container_cli query build/moat_small.current.halo \"halo archive\" --limit 5",
+    "big_lexical_query": "build/halo_container_cli query build/moat_big.current.halo \"halo archive\" --limit 5 --no-hrr",
+    "big_selective_query": "build/halo_container_cli query build/moat_big.current.halo nonce --limit 5 --no-hrr",
+    "big_absent_query": "build/halo_container_cli query build/moat_big.current.halo zzzznonexistentmoat --limit 5 --no-hrr",
+    "manifest_query": "build/cmake-native/halo_container_cli query build/native20_bench_sectioned/manifest_slim_idx.halo \"halo archive\" --limit 5 --no-hrr",
+    "legacy_query": "build/cmake-native/halo_container_cli query benchmarks/search-demo.halo \"model hash mismatch\" --limit 2"
+  },
+  "before_ratio": 0.7184,
+  "small": {
+    "corpus_bytes": 9786520,
+    "halo_archive_bytes": 344367,
+    "zip_archive_bytes": 2413366,
+    "halo_pack_seconds": 6.050020668000012,
+    "halo_verify_seconds": 0.1333606140000047,
+    "halo_unpack_seconds": 0.16706289106514305,
+    "zip_pack_seconds": 0.389368596021086,
+    "verify_ok": true,
+    "diff_ok": true,
+    "zip_diff_ok": true,
+    "lexical_query_seconds": 0.004298617015592754,
+    "lexical_result_count": 5,
+    "lexical_bytes_consulted": {
+      "archive_size": 344367,
+      "trailing_metadata_and_footer": 4721,
+      "postings_index": 2177,
+      "manifest": 707,
+      "hrr_index": 0,
+      "total": 7605,
+      "ratio": 0.022083997595588427
+    },
+    "hrr_query_seconds": 0.028590611997060478,
+    "hrr_result_count": 5,
+    "hrr_bytes_consulted": {
+      "archive_size": 344367,
+      "trailing_metadata_and_footer": 4721,
+      "postings_index": 2177,
+      "manifest": 116079,
+      "hrr_index": 3980,
+      "total": 126957,
+      "ratio": 0.3686677294862748
+    }
+  },
+  "big": {
+    "corpus_bytes": 130668780,
+    "halo_archive_bytes": 2929024,
+    "halo_pack_seconds": 98.35644787200002,
+    "lexical_query_seconds": 0.009406485012732446,
+    "lexical_result_count": 5,
+    "lexical_halo_archive_query": {
+      "archive_size": 2929024,
+      "trailing_metadata_and_footer": 10121,
+      "postings_index": 13667,
+      "manifest": 737,
+      "hrr_index": 0,
+      "total": 24525,
+      "ratio": 0.008373096294192195
+    },
+    "selective_nonce_query": {
+      "seconds": 0.004778684000484645,
+      "result_count": 5,
+      "paths": [
+        "shard_000/native/halo_core.cpp",
+        "shard_001/native/halo_core.cpp",
+        "shard_002/native/halo_core.cpp",
+        "shard_003/native/halo_core.cpp",
+        "shard_004/native/halo_core.cpp"
+      ],
+      "bytes_consulted": {
+        "archive_size": 2929024,
+        "trailing_metadata_and_footer": 10121,
+        "postings_index": 13260,
+        "manifest": 702,
+        "hrr_index": 0,
+        "total": 24083,
+        "ratio": 0.008222192785036928
+      }
+    },
+    "absent_floor_query": {
+      "query": "zzzznonexistentmoat",
+      "seconds": 0.004899688996374607,
+      "result_count": 0,
+      "bytes_consulted": {
+        "archive_size": 2929024,
+        "trailing_metadata_and_footer": 10121,
+        "postings_index": 13270,
+        "manifest": 32,
+        "hrr_index": 0,
+        "total": 23423,
+        "ratio": 0.007996861753266617
+      }
+    }
+  },
+  "manifest_man1": {
+    "archive": "build/native20_bench_sectioned/manifest_slim_idx.halo",
+    "seconds": 0.003405854105949402,
+    "result_count": 5,
+    "paths": [
+      "copy_00/halo_archive_cli.cpp",
+      "copy_01/halo_archive_cli.cpp",
+      "copy_02/halo_archive_cli.cpp",
+      "copy_03/halo_archive_cli.cpp",
+      "copy_04/halo_archive_cli.cpp"
+    ],
+    "bytes_consulted": {
+      "archive_size": 656981,
+      "trailing_metadata_and_footer": 4356,
+      "postings_index": 9737,
+      "manifest": 692,
+      "hrr_index": 0,
+      "total": 14785,
+      "ratio": 0.02250445598883377
+    }
+  },
+  "legacy": {
+    "command": "build/cmake-native/halo_container_cli query benchmarks/search-demo.halo \"model hash mismatch\" --limit 2",
+    "seconds": 0.003992695943452418,
+    "result_count": 2,
+    "paths": [
+      "src/model.py",
+      "README.md"
+    ],
+    "extraction_required": false,
+    "bytes_consulted": {
+      "archive_size": 11968,
+      "index_section": 0,
+      "trailing_metadata_and_footer": 11100,
+      "total": 11100,
+      "ratio": 0.9274732620320856
+    }
+  },
+  "verdict": {
+    "status": "PASS",
+    "evidence": "Current HIDX2/MAN1 big-corpus halo archive query consults 24,525 B of 2,929,024 B = 0.8373%, below the B5 <1% byte-moat target; HRR-included small query remains non-moat because MAN1 result hydration dominates."
+  }
+}

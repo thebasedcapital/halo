@@ -1,0 +1,42 @@
+{
+  "baselines": [
+    {
+      "bytes": 4348,
+      "method": "original-file+xz",
+      "ratio_vs_raw": 6.675252989880405,
+      "seconds": 0.018
+    },
+    {
+      "bytes": 4428,
+      "method": "original-file+7z",
+      "ratio_vs_raw": 6.554652213188798,
+      "seconds": 0.012
+    },
+    {
+      "bytes": 7875,
+      "method": "original-file+zstd",
+      "ratio_vs_raw": 3.6855873015873016,
+      "seconds": 0.039
+    }
+  ],
+  "date": "2026-07-06",
+  "halo": {
+    "bytes": 2897,
+    "cmp": true,
+    "codec": "safetensors-weight",
+    "pack_seconds": 0.65,
+    "ratio_vs_raw": 10.018640282361063,
+    "unpack_seconds": 0.09,
+    "verify": true,
+    "verify_seconds": 0.62
+  },
+  "native_payload": {
+    "bytes": 1669,
+    "decode_seconds": 0.0,
+    "encode_seconds": 0.01,
+    "ratio_vs_raw": 17.390053924505692
+  },
+  "raw_bytes": 29024,
+  "source": "synthetic safetensors float/int fixture",
+  "verdict": "native safetensors-weight is wired through real .halo and wins on the synthetic fixture, but broad safetensors model-corpus leadership is not proven yet"
+}

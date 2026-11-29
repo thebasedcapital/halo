@@ -1,0 +1,51 @@
+{
+  "src-summary": {
+    "chunks": 23,
+    "files": 22,
+    "ratios_vs_raw": {
+      "deflate": 2.3856137703807487,
+      "prior_huffman": 1.0494063784684362,
+      "prior_range": 1.0581494608455744,
+      "prior_rans": 1.0576944080384447,
+      "selected": 2.38609134867104,
+      "xz": 2.487765718322523
+    },
+    "selected_codec_counts": {
+      "deflate": 22,
+      "neural-byte-prior-huffman": 1
+    },
+    "sizes": {
+      "deflate": 64951,
+      "prior_huffman": 147653,
+      "prior_range": 146433,
+      "prior_rans": 146496,
+      "raw": 154948,
+      "selected": 64938,
+      "xz": 62284
+    }
+  },
+  "v1-md-summary": {
+    "chunks": 1,
+    "files": 1,
+    "ratios_vs_raw": {
+      "deflate": 6.532425068119891,
+      "prior_huffman": 1.0948031783724541,
+      "prior_range": 1.0920105675503324,
+      "prior_rans": 1.091712204007286,
+      "selected": 6.532425068119891,
+      "xz": 6.557439824945296
+    },
+    "selected_codec_counts": {
+      "deflate": 1
+    },
+    "sizes": {
+      "deflate": 1835,
+      "prior_huffman": 10949,
+      "prior_range": 10977,
+      "prior_rans": 10980,
+      "raw": 11987,
+      "selected": 1835,
+      "xz": 1828
+    }
+  }
+}

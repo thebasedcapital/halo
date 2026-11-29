@@ -1,0 +1,38 @@
+class                                system                 recall@10  nDCG@10  hit@10    MRR
+exact (n=12)                         HIDX4                       66.7     63.6    66.7   62.5
+exact (n=12)                         HRR                         58.3     44.9    58.3   42.5
+exact (n=12)                         HSEM1                        0.0      0.0     0.0    0.0
+exact (n=12)                         HSEM1-tap15                 41.7     23.4    41.7   17.7
+exact (n=12)                         RRF(HIDX4,HSEM1)            66.7     54.0    66.7   49.5
+
+paraphrase (n=12)                    HIDX4                       12.5      9.9    25.0   13.4
+paraphrase (n=12)                    HRR                         37.5     28.8    58.3   33.0
+paraphrase (n=12)                    HSEM1                       44.4     36.2    58.3   39.7
+paraphrase (n=12)                    HSEM1-tap15                 52.8     38.8    75.0   44.8
+paraphrase (n=12)                    RRF(HIDX4,HSEM1)            27.8     20.4    50.0   25.5
+
+conceptual (n=12)                    HIDX4                       20.4     15.2    50.0   20.6
+conceptual (n=12)                    HRR                         30.6     23.7    58.3   35.7
+conceptual (n=12)                    HSEM1                       35.6     25.0    50.0   22.4
+conceptual (n=12)                    HSEM1-tap15                 32.5     19.4    41.7   15.9
+conceptual (n=12)                    RRF(HIDX4,HSEM1)            29.7     24.7    50.0   31.5
+
+semantic (paraphrase+conceptual) (n=24) HIDX4                       16.5     12.5    37.5   17.0
+semantic (paraphrase+conceptual) (n=24) HRR                         34.0     26.3    58.3   34.3
+semantic (paraphrase+conceptual) (n=24) HSEM1                       40.0     30.6    54.2   31.0
+semantic (paraphrase+conceptual) (n=24) HSEM1-tap15                 42.6     29.1    58.3   30.3
+semantic (paraphrase+conceptual) (n=24) RRF(HIDX4,HSEM1)            28.8     22.6    50.0   28.5
+
+all (n=36)                           HIDX4                       33.2     29.6    47.2   32.2
+all (n=36)                           HRR                         42.1     32.5    58.3   37.1
+all (n=36)                           HSEM1                       26.7     20.4    36.1   20.7
+all (n=36)                           HSEM1-tap15                 42.3     27.2    52.8   26.1
+all (n=36)                           RRF(HIDX4,HSEM1)            41.4     33.0    55.6   35.5
+
+paired bootstrap, semantic class: HSEM1-HRR recall@10: +6.0 pts, 95% CI [-14.2, +26.1], P(>= +10 pts) = 0.343
+paired bootstrap, semantic class: HSEM1-HRR ndcg@10: +4.3 pts, 95% CI [-10.0, +19.0], P(>= +10 pts) = 0.221
+paired bootstrap, semantic class: HSEM1-tap15-HRR recall@10: +8.6 pts, 95% CI [-12.9, +30.6], P(>= +10 pts) = 0.443
+paired bootstrap, semantic class: HSEM1-tap15-HRR ndcg@10: +2.8 pts, 95% CI [-10.5, +16.2], P(>= +10 pts) = 0.139
+
+HSEM1: query embed ms  median 1037  min 297  max 1752
+HSEM1-tap15: query embed ms  median 852  min 433  max 2119

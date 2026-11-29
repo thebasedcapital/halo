@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How HDET1 works — HALO</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav" aria-label="Primary navigation">
+    <a class="nav__brand" href="index.html">HALO</a>
+    <nav class="nav__links" aria-label="Site">
+      <a href="index.html#what">What it is</a>
+      <a href="index.html#start">Get started</a>
+      <a href="how-it-works.html" aria-current="page">How it works</a>
+      <a href="results.html">Results</a>
+      <a href="index.html#agent-access">Agent demo</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="section grid2" aria-labelledby="how-title">
+      <div>
+        <p class="kicker">integer neural arithmetic coding</p>
+        <h2 id="how-title">How HDET1 makes LLM compression decodable byte-for-byte.</h2>
+        <p class="section__lede">Arithmetic coding with a transformer is simple in theory and brutal in practice: the encoder and decoder must generate the same probability table at every token. HDET1 makes that table an integer artifact, not a floating-point hope.</p>
+      </div>
+      <aside class="card">
+        <h2>The invariant</h2>
+        <p>If two machines disagree on even one token probability, the rANS stream desynchronizes. HALO therefore treats the model forward pass like a codec spec: pinned model, fixed-point formats, committed lookup tables, defined rounding, defined reduction order.</p>
+        <p class="hash">model pin: 5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83</p>
+      </aside>
+    </section>
+
+    <section class="card">
+      <h2>1. LLM arithmetic coding in 90 seconds</h2>
+      <p>An LLM compressor stores text by making the model predict each next token, then paying roughly <code>log2(1/p)</code> bits for the token that actually appears. Common tokens under the model cost few bits; surprising tokens cost more.</p>
+      <div class="pipeline" aria-label="Arithmetic coding pipeline">
+        <div class="pipebox"><strong>Context bytes</strong><span>Decode the previous bytes and tokenize them deterministically.</span></div>
+        <div class="pipebox"><strong>Transformer</strong><span>Run the pinned SmolLM2-135M Q8_0 model to produce logits.</span></div>
+        <div class="pipebox"><strong>Frequencies</strong><span>Convert int32 Q16.15 logits to an exact 2^18-total table.</span></div>
+        <div class="pipebox"><strong>rANS step</strong><span>Encode or decode the next token with that table.</span></div>
+        <div class="pipebox"><strong>Repeat</strong><span>The decoded token becomes part of the next context.</span></div>
+      </div>
+      <p>The key is symmetry. The encoder and decoder do not exchange every probability table; both recompute it. That only works if model inference, tokenization, frequency normalization, tie-breaking, and arithmetic coding agree exactly.</p>
+    </section>
+
+    <section class="card">
+      <h2>2. Why floats break it</h2>
+      <p>Floating point is excellent for training and approximate inference. It is a poor archive format boundary. A one-ULP difference can move a near-tie token, change a frequency bucket, and make every following rANS symbol read from the wrong state.</p>
+      <table class="results">
+        <thead>
+          <tr><th>Threat</th><th>What changes</th><th>Why it matters to an archive</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>-ffast-math</code></td><td>Reassociation, contraction, NaN/inf assumptions, and other algebraic rewrites.</td><td>The build flag becomes part of the file format unless the decode path is integer-invariant.</td></tr>
+          <tr><td>FMA contraction</td><td><code>a*b+c</code> may round once instead of twice.</td><td>Dot products and norms drift exactly where logits are near ties.</td></tr>
+          <tr><td><code>libm</code></td><td>Implementations of exp, sqrt, and friends can differ by platform and version.</td><td>Softmax tables derived at decode time are no longer a portable spec.</td></tr>
+          <tr><td>GPU kernels</td><td>Parallel reduction order, tensor cores, driver choices, and nondeterministic schedules.</td><td>Fast kernels can be useful later, but they cannot define the canonical archive decoder.</td></tr>
+        </tbody>
+      </table>
+      <p>HDET1’s answer is boring on purpose: no <code>float</code> or <code>double</code> in decode-critical translation units, sequential reduction order, committed integer tables, round-half-even, and UBSan-clean integer bounds.</p>
+    </section>
+
+    <section class="card">
+      <h2>3. The integer engine</h2>
+      <p>The reference decoder is a single-threaded C++17 CPU implementation. Optimized SIMD or GPU paths can come later, but they must reproduce these bits; they are not the definition.</p>
+      <table class="results">
+        <thead>
+          <tr><th>Site</th><th>Format / rule</th><th>Reason it is fixed</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Residual stream / hidden state</td><td>int32 Q16.15, range ±65536, granularity 2^-15</td><td>Only carried format across residual adds; wide enough for the measured massive-activation channel.</td></tr>
+          <tr><td>Post-RMSNorm, QKV, KV cache, attention context, FFN, lm_head input</td><td>int32 Q16.15</td><td>Final accepted wide path; int32 Q16.15 KV/attention closed the last top-1 gap against exact fp32-over-Q8_0.</td></tr>
+          <tr><td>Norm weights</td><td>int16 Q3.12</td><td>Measured max |weight| is 3.34 on the pin.</td></tr>
+          <tr><td>Q8_0 × Q16.15 matvec</td><td>int64 per-block MAC, <code>__int128</code> scale multiply, shift 24, round-to-even, int64 row sum</td><td>The workhorse for projections and lm_head; saturates back to Q16.15.</td></tr>
+          <tr><td>RMSNorm Q16.15 → Q16.15</td><td><code>__int128</code> mean-square accumulation, integer sqrt, inverse-rms Q2.30, round-to-even weight scale shift 12</td><td><code>576 * int32^2</code> exceeds int64, so the accumulator width is part of the spec.</td></tr>
+          <tr><td>RoPE tables</td><td>int16 Q1.14 sin/cos, shape 4096 × 32</td><td>Precomputed for ctx ≤ 4096 from RoPE base 100000; table bytes are sha256-pinned.</td></tr>
+          <tr><td>SiLU</td><td>4096-entry int32 Q4.27 table over [-8, 8), linear interpolation, Q16.15 output</td><td>Wide SiLU eliminates the old table-edge bug and keeps the nonlinear path integer.</td></tr>
+          <tr><td>Attention softmax</td><td>4096-entry Q0.30 exp2 table, 23-bit fractional linear interpolation</td><td>No libm; score dots use <code>__int128</code>, weights are normalized by integer weighted average.</td></tr>
+          <tr><td>Logits → rANS frequencies</td><td>int32 Q16.15 logits, exact 2^18 total by largest remainder, lowest-index tie-break, min frequency 1</td><td>The arithmetic coder receives a deterministic integer table whose mass sums exactly.</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>Decoder doctrine:</strong> every reduction is in ascending index order; all rounding is round-half-even unless specified; saturation is specified behavior, not an error path.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. The massive-activation war story</h2>
+      <p>The hardest bug was not a bad matmul. It was an LLM activation distribution that made the first narrow integer design look correct kernel-by-kernel while the whole model was wrong.</p>
+      <div class="timeline">
+        <div class="event"><h3>BOS went sideways</h3><p>The first standalone integer engine emitted BOS top-1 token <strong>30065</strong>; the llama reference’s BOS top-1 was <strong>28</strong>. Over the first smoke prompts, agreement was effectively broken.</p></div>
+        <div class="event"><h3>The clue was layer saturation</h3><p>The per-layer saturation count climbed from single digits into the hundreds, ending near the stack tail at counts such as <strong>993</strong>, <strong>910</strong>, and <strong>881</strong>.</p></div>
+        <div class="event"><h3>Dim 507 was enormous</h3><p>An fp32 probe found residual dimension <strong>507</strong> reaching about <strong>40</strong> after layer 0, about <strong>789</strong> by layer 2, and about <strong>25,900</strong> from layer 11 onward. The old Q3.12 range was only ±8.</p></div>
+        <div class="event"><h3>Widening fixed the first wall</h3><p>Moving the residual stream to int32 Q16.15 fixed the BOS exception to the accepted Q8_0 trajectory, but the 64-step run still scored <strong>164/192</strong> top-1 agreement, below the gate.</p></div>
+        <div class="event"><h3>Five more range bugs fell out</h3><p>Per-layer fp32 A/B found post-FFN norm clipping at layers 28/29, FFN activation range up to <strong>3157.13</strong>, a SiLU out-of-bounds read at index <strong>4096</strong> for x in [7.996, 8.0), attention K as high as <strong>17.9</strong>, and final norm output reaching <strong>23.5</strong>.</p></div>
+        <div class="event"><h3>The accepted wide path matched the exact reference</h3><p>With Q16.15 carried through post-norm outputs, QKV, KV cache, FFN, attention context, and lm_head input, the integer engine matched the exact fp32-over-Q8_0 reference <strong>192/192</strong> on top-1. Remaining llama.cpp disagreements are attributed to llama’s Q8_0 activation-quantization noise, not integer error.</p></div>
+      </div>
+
+      <h3>Saturation-count progression</h3>
+      <p class="small">First broken engine, counts per layer; bar widths are relative to the max observed count, 993.</p>
+      <div class="bars" aria-label="Layer saturation counts before the Q16.15 fix">
+        <div class="bar"><span>L00</span><span class="track"><span class="fill" style="width:0.7%"></span></span><span>7</span></div>
+        <div class="bar"><span>L01</span><span class="track"><span class="fill" style="width:2.8%"></span></span><span>28</span></div>
+        <div class="bar"><span>L02</span><span class="track"><span class="fill" style="width:8.3%"></span></span><span>82</span></div>
+        <div class="bar"><span>L03</span><span class="track"><span class="fill" style="width:20.4%"></span></span><span>203</span></div>
+        <div class="bar"><span>L04</span><span class="track"><span class="fill" style="width:21.2%"></span></span><span>211</span></div>
+        <div class="bar"><span>L05</span><span class="track"><span class="fill" style="width:23.4%"></span></span><span>232</span></div>
+        <div class="bar"><span>L06</span><span class="track"><span class="fill" style="width:24.5%"></span></span><span>243</span></div>
+        <div class="bar"><span>L07</span><span class="track"><span class="fill" style="width:19.5%"></span></span><span>194</span></div>
+        <div class="bar"><span>L08</span><span class="track"><span class="fill" style="width:24.2%"></span></span><span>240</span></div>
+        <div class="bar"><span>L09</span><span class="track"><span class="fill" style="width:20.4%"></span></span><span>203</span></div>
+        <div class="bar"><span>L10</span><span class="track"><span class="fill" style="width:23.2%"></span></span><span>230</span></div>
+        <div class="bar"><span>L11</span><span class="track"><span class="fill" style="width:22.9%"></span></span><span>227</span></div>
+        <div class="bar"><span>L12</span><span class="track"><span class="fill" style="width:28.6%"></span></span><span>284</span></div>
+        <div class="bar"><span>L13</span><span class="track"><span class="fill" style="width:31.3%"></span></span><span>311</span></div>
+        <div class="bar"><span>L14</span><span class="track"><span class="fill" style="width:34.2%"></span></span><span>340</span></div>
+        <div class="bar"><span>L15</span><span class="track"><span class="fill" style="width:53.6%"></span></span><span>532</span></div>
+        <div class="bar"><span>L16</span><span class="track"><span class="fill" style="width:44.2%"></span></span><span>439</span></div>
+        <div class="bar"><span>L17</span><span class="track"><span class="fill" style="width:46.8%"></span></span><span>465</span></div>
+        <div class="bar"><span>L18</span><span class="track"><span class="fill" style="width:47.9%"></span></span><span>476</span></div>
+        <div class="bar"><span>L19</span><span class="track"><span class="fill" style="width:50.7%"></span></span><span>503</span></div>
+        <div class="bar"><span>L20</span><span class="track"><span class="fill" style="width:57.2%"></span></span><span>568</span></div>
+        <div class="bar"><span>L21</span><span class="track"><span class="fill" style="width:49.1%"></span></span><span>488</span></div>
+        <div class="bar"><span>L22</span><span class="track"><span class="fill" style="width:62.1%"></span></span><span>617</span></div>
+        <div class="bar"><span>L23</span><span class="track"><span class="fill" style="width:76.4%"></span></span><span>759</span></div>
+        <div class="bar"><span>L24</span><span class="track"><span class="fill" style="width:68.8%"></span></span><span>683</span></div>
+        <div class="bar"><span>L25</span><span class="track"><span class="fill" style="width:79.8%"></span></span><span>792</span></div>
+        <div class="bar"><span>L26</span><span class="track"><span class="fill" style="width:90.2%"></span></span><span>896</span></div>
+        <div class="bar"><span>L27</span><span class="track"><span class="fill" style="width:100.0%"></span></span><span>993</span></div>
+        <div class="bar"><span>L28</span><span class="track"><span class="fill" style="width:91.6%"></span></span><span>910</span></div>
+        <div class="bar"><span>L29</span><span class="track"><span class="fill" style="width:88.7%"></span></span><span>881</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>5. Gates: quality, determinism, compression</h2>
+      <div class="grid3">
+        <div class="stat"><strong>184/192</strong><span>Gate B top-1 vs llama.cpp</span></div>
+        <div class="stat"><strong>192/192</strong><span>Top-1 vs exact fp32-over-Q8_0 reference</span></div>
+        <div class="stat"><strong>467 B</strong><span>Gate C on the 4096 B G2 block</span></div>
+      </div>
+      <div class="compare">
+        <div class="card"><h3>Gate B</h3><p>Prediction quality must stay high: final HDET1 scored <strong>95.833%</strong> top-1 vs llama.cpp and <strong>100%</strong> vs the exact fp32-over-Q8_0 reference.</p></div>
+        <div class="card"><h3>Gate C</h3><p>Compression is the anti-fake gate: the same 4096 B G2 block compressed to <strong>467 B</strong> (<strong>11.40%</strong>) and round-tripped byte-exact. The broken 85.4% engine produced <strong>1233 B</strong>.</p></div>
+        <div class="card"><h3>Matrix</h3><p>On verified x86_64 gcc cells, <code>-O0</code>, <code>-O2</code>, <code>-O3 -ffast-math</code>, and <code>-O1 UBSan</code> produced byte-identical G1/G2/G3 hashes. That scope is deliberate: broader cross-hardware proof remains deferred.</p></div>
+      </div>
+      <p>Determinism alone is not enough; a broken model can be deterministic. Compression ratio forces the probabilities to be useful. On the G2 block, HDET1’s <strong>467 B</strong> result slightly beat the float llama.cpp Level 0 baseline’s <strong>468 B</strong> while staying byte-exact under the gcc matrix.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>model pin sha256: <code>5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83</code></span>
+    <span>no pin, no claim</span>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,134 @@
+[
+  {
+    "input": "b3_halo_versions_small.tar",
+    "bytes": 5847040,
+    "sha256": "bd69e1d53cbe55a9c7501afc1da3f7a9ef73cd1db2ae730ee155a79ec7154f7f",
+    "codec": "libzstd",
+    "level": 3,
+    "checksum": false,
+    "encoded_bytes": 214089,
+    "ratio": 27.31125840187959,
+    "MBps": 994.0557601063784
+  },
+  {
+    "input": "b3_halo_versions_small.tar",
+    "bytes": 5847040,
+    "sha256": "bd69e1d53cbe55a9c7501afc1da3f7a9ef73cd1db2ae730ee155a79ec7154f7f",
+    "codec": "halo",
+    "level": 3,
+    "checksum": false,
+    "encoded_bytes": 120300,
+    "ratio": 48.60382377389859,
+    "MBps": 401.83356355964236
+  },
+  {
+    "input": "b3_halo_versions_small.tar",
+    "bytes": 5847040,
+    "sha256": "bd69e1d53cbe55a9c7501afc1da3f7a9ef73cd1db2ae730ee155a79ec7154f7f",
+    "codec": "libzstd",
+    "level": 19,
+    "checksum": false,
+    "encoded_bytes": 76545,
+    "ratio": 76.38696191782611,
+    "MBps": 9.379350728193568
+  },
+  {
+    "input": "b3_halo_versions_small.tar",
+    "bytes": 5847040,
+    "sha256": "bd69e1d53cbe55a9c7501afc1da3f7a9ef73cd1db2ae730ee155a79ec7154f7f",
+    "codec": "halo",
+    "level": 19,
+    "checksum": false,
+    "encoded_bytes": 78205,
+    "ratio": 74.76555207467553,
+    "MBps": 0.8043736053905182
+  },
+  {
+    "input": "b4_docs_json_corpus.tar",
+    "bytes": 3287040,
+    "sha256": "da2ba31cdb826d3ee14a6c92b52facf4a5d94809240fe80e68ff72fa0c5a3892",
+    "codec": "libzstd",
+    "level": 3,
+    "checksum": false,
+    "encoded_bytes": 19218,
+    "ratio": 171.03965032781767,
+    "MBps": 1550.2112091427803
+  },
+  {
+    "input": "b4_docs_json_corpus.tar",
+    "bytes": 3287040,
+    "sha256": "da2ba31cdb826d3ee14a6c92b52facf4a5d94809240fe80e68ff72fa0c5a3892",
+    "codec": "halo",
+    "level": 3,
+    "checksum": false,
+    "encoded_bytes": 17881,
+    "ratio": 183.82864493037303,
+    "MBps": 531.9678525073555
+  },
+  {
+    "input": "b4_docs_json_corpus.tar",
+    "bytes": 3287040,
+    "sha256": "da2ba31cdb826d3ee14a6c92b52facf4a5d94809240fe80e68ff72fa0c5a3892",
+    "codec": "libzstd",
+    "level": 19,
+    "checksum": false,
+    "encoded_bytes": 19733,
+    "ratio": 166.5757867531546,
+    "MBps": 3.3937992766400362
+  },
+  {
+    "input": "b4_docs_json_corpus.tar",
+    "bytes": 3287040,
+    "sha256": "da2ba31cdb826d3ee14a6c92b52facf4a5d94809240fe80e68ff72fa0c5a3892",
+    "codec": "halo",
+    "level": 19,
+    "checksum": false,
+    "encoded_bytes": 17418,
+    "ratio": 188.715122287289,
+    "MBps": 0.3554659661970795
+  },
+  {
+    "input": "binary-20MB-gguf.bin",
+    "bytes": 20000000,
+    "sha256": "452a1a825fd713beb5a7f9b42ce2477e2b2f53397b7e84685ec8127dc820c440",
+    "codec": "libzstd",
+    "level": 3,
+    "checksum": false,
+    "encoded_bytes": 17672545,
+    "ratio": 1.131698914898788,
+    "MBps": 220.38768326960493
+  },
+  {
+    "input": "binary-20MB-gguf.bin",
+    "bytes": 20000000,
+    "sha256": "452a1a825fd713beb5a7f9b42ce2477e2b2f53397b7e84685ec8127dc820c440",
+    "codec": "halo",
+    "level": 3,
+    "checksum": false,
+    "encoded_bytes": 17798573,
+    "ratio": 1.1236855898503773,
+    "MBps": 235.3852255755463
+  },
+  {
+    "input": "binary-20MB-gguf.bin",
+    "bytes": 20000000,
+    "sha256": "452a1a825fd713beb5a7f9b42ce2477e2b2f53397b7e84685ec8127dc820c440",
+    "codec": "libzstd",
+    "level": 19,
+    "checksum": false,
+    "encoded_bytes": 17591260,
+    "ratio": 1.1369282245842538,
+    "MBps": 2.8505386221591116
+  },
+  {
+    "input": "binary-20MB-gguf.bin",
+    "bytes": 20000000,
+    "sha256": "452a1a825fd713beb5a7f9b42ce2477e2b2f53397b7e84685ec8127dc820c440",
+    "codec": "halo",
+    "level": 19,
+    "checksum": false,
+    "encoded_bytes": 17613454,
+    "ratio": 1.1354956273766632,
+    "MBps": 1.017827244181845
+  }
+]

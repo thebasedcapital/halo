@@ -1,0 +1,13 @@
+{
+  "model_sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+  "integer_generator": "pre-cutover build/autoresearch-native/halo_archive_cli pack tests/fixtures/hdet1/input.txt tests/fixtures/hdet1/integer.halo --codec llm-ac-det --model /home/dell/Projects/halo/build/autoresearch-models/SmolLM2-135M-Instruct-Q8_0.gguf --llm-block 1024 --no-index --no-context --parity off; HDET1_THREADS=1",
+  "integer_archive_codec": 13,
+  "payload_format": "HLN6 version 2",
+  "retired_archive_source": "existing build/hln4-cli-fixture/out.halo, codec 11 HLN4; preserved before cutover, not regenerated or decoded (historical Q4_K_M model absent and old float binary's libllama.so.0/libggml.so.0 unavailable)",
+  "files": {
+    "input.txt": {"bytes": 192, "sha256": "16e05b28ed80f5b7a09549df688b7c2ef85fa89fa5b101005bc7621656ad3f7c"},
+    "integer.halo": {"bytes": 935, "sha256": "5f27e9c79e396567fa73e7bde2957bd2689f5df3562aeb9d7b0e9c594da263b7"},
+    "payload.hln6": {"bytes": 52, "sha256": "4559c2c5eaed01f2ed91c1b6df97d2116eca76ec5d57d435616ec3f383437bbe"},
+    "retired-hln4.halo": {"bytes": 1456, "sha256": "56771daf238083a6ef51645c690c6fd2f8915008346eea82a874cc2713caf82c"}
+  }
+}

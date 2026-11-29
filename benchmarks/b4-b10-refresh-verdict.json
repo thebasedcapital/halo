@@ -1,0 +1,189 @@
+{
+  "date": "2026-07-08",
+  "corpus": "build/bench-docs-marketing/docs-json-corpus",
+  "corpus_status": "original build/bench-docs-marketing/docs-json-corpus was missing; reconstructed at the same path from the archived recipe as markdown docs, JSONL logs, and package metadata, preserving 89 files and 3,233,189 raw bytes",
+  "raw_bytes": 3233189,
+  "file_count": 89,
+  "artifacts_dir": "build/bench-docs-marketing/archives-b4-b10-refresh",
+  "build_command": "cmake --build build/cmake-native --target halo_archive_cli halo_cli halo_container_cli",
+  "new_flags_observed": [
+    "--codec llm-ac-hrr",
+    "--route-tau F",
+    "automatic whole-corpus solid selector for <=8 MiB solid candidates",
+    "automatic compact solid_files_v1 manifest for no-index single-solid archives"
+  ],
+  "eligibility": "auto whole-corpus solid and compact no-index manifest were eligible and exercised; llm-ac-hrr/--route-tau were not eligible because no model was supplied/required for this docs corpus rerun",
+  "results": [
+    {
+      "method": "zip -9",
+      "command": "(cd build/bench-docs-marketing && zip -9 -r -q archives-b4-b10-refresh/docs-json-corpus.zip docs-json-corpus)",
+      "bytes": 464030,
+      "seconds": 0.06768694499623962,
+      "verify": "\u2014",
+      "raw_ratio": 6.967629248108959,
+      "prior_bytes": 814357,
+      "delta_vs_prior_bytes": -350327,
+      "delta_vs_prior_percent": -43.018847999096224
+    },
+    {
+      "method": "tar.zstd -19",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | zstd -19 -q -c > build/bench-docs-marketing/archives-b4-b10-refresh/docs-json-corpus.tar.zst",
+      "bytes": 19123,
+      "seconds": 0.4037516519892961,
+      "verify": "\u2014",
+      "raw_ratio": 169.07331485645557,
+      "prior_bytes": 213001,
+      "delta_vs_prior_bytes": -193878,
+      "delta_vs_prior_percent": -91.0221078774278
+    },
+    {
+      "method": "tar.xz -9",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | xz -9 -c > build/bench-docs-marketing/archives-b4-b10-refresh/docs-json-corpus.tar.xz",
+      "bytes": 14180,
+      "seconds": 0.2349395210039802,
+      "verify": "\u2014",
+      "raw_ratio": 228.0105077574048,
+      "prior_bytes": 208688,
+      "delta_vs_prior_bytes": -194508,
+      "delta_vs_prior_percent": -93.20516752280918
+    },
+    {
+      "method": "tar.xz -9e",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | xz -9e -c > build/bench-docs-marketing/archives-b4-b10-refresh/docs-json-corpus.tar.9e.xz",
+      "bytes": 13812,
+      "seconds": 0.6052202209975803,
+      "verify": "\u2014",
+      "raw_ratio": 234.08550535766
+    },
+    {
+      "method": "7z -mx=9",
+      "command": "(cd build/bench-docs-marketing && 7z a -mx=9 archives-b4-b10-refresh/docs-json-corpus.7z docs-json-corpus)",
+      "bytes": 14060,
+      "seconds": 0.29450147500028834,
+      "verify": "\u2014",
+      "raw_ratio": 229.95654338549076
+    },
+    {
+      "method": "HALO whole solid/no-index",
+      "command": "build/cmake-native/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives-b4-b10-refresh/docs-solid-whole.halo",
+      "bytes": 18397,
+      "seconds": 3.823239976001787,
+      "verify": "\u2713",
+      "verify_output": {
+        "chunks": 1,
+        "errors": [],
+        "files": 89,
+        "ok": true
+      },
+      "verify_seconds": 2.833491272001993,
+      "unpack_seconds": 2.890322894003475,
+      "byte_exact_unpack": true,
+      "unpack_root": "build/bench-docs-marketing/unpack-b4-b10-refresh/docs-solid-whole",
+      "raw_ratio": 175.74544762733055,
+      "prior_bytes": 208376,
+      "delta_vs_prior_bytes": -189979,
+      "delta_vs_prior_percent": -91.17124812838331,
+      "payload_bytes": 12928,
+      "metadata_footer_bytes": 5469,
+      "manifest_kind": "compact solid_files_v1",
+      "solid_groups": [
+        {
+          "codec": "xz",
+          "stored_size": 12928,
+          "original_size": 3233189,
+          "solid": {
+            "file_count": 89,
+            "format": "solid-lzma-v1",
+            "uncompressed_size": 3233189
+          }
+        }
+      ]
+    },
+    {
+      "method": "HALO whole solid/indexed",
+      "command": "build/cmake-native/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives-b4-b10-refresh/docs-solid-whole-indexed.halo --index",
+      "bytes": 55583,
+      "seconds": 6.149327959006769,
+      "verify": "\u2713",
+      "verify_output": {
+        "chunks": 1,
+        "errors": [],
+        "files": 89,
+        "ok": true
+      },
+      "verify_seconds": 2.8013394709996646,
+      "unpack_seconds": 2.9405724909884157,
+      "byte_exact_unpack": true,
+      "unpack_root": "build/bench-docs-marketing/unpack-b4-b10-refresh/docs-solid-whole-indexed",
+      "raw_ratio": 58.16866667866074,
+      "prior_bytes": 251192,
+      "delta_vs_prior_bytes": -195609,
+      "delta_vs_prior_percent": -77.87230485047294,
+      "payload_bytes": 12928,
+      "metadata_footer_bytes": 42655,
+      "manifest_kind": "sectioned files_section",
+      "solid_groups": [
+        {
+          "codec": "xz",
+          "stored_size": 12928,
+          "original_size": 3233189,
+          "solid": {
+            "file_count": 89,
+            "format": "solid-lzma-v1",
+            "uncompressed_size": 3233189
+          }
+        }
+      ]
+    }
+  ],
+  "search_demo": {
+    "command": "build/cmake-native/halo_container_cli query build/bench-docs-marketing/archives-b4-b10-refresh/docs-solid-whole-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+    "seconds": 0.0035461049992591143,
+    "top_results": 5,
+    "extraction_required": false,
+    "bytes_consulted": 4580,
+    "bytes_consulted_ratio": 0.08239929474839429
+  },
+  "payload_split": {
+    "no_index": {
+      "payload_bytes": 12928,
+      "metadata_footer_bytes": 5469,
+      "chunks": 1,
+      "solid_raw_bytes": 3233189,
+      "solid_stored_bytes": 12928,
+      "format": "solid-lzma-v1",
+      "manifest_kind": "compact solid_files_v1"
+    },
+    "indexed": {
+      "payload_bytes": 12928,
+      "metadata_footer_bytes": 42655,
+      "chunks": 1,
+      "solid_raw_bytes": 3233189,
+      "solid_stored_bytes": 12928,
+      "format": "solid-lzma-v1",
+      "manifest_kind": "sectioned files_section"
+    }
+  },
+  "verdicts": {
+    "no_index_vs_xz_9e": {
+      "pass": false,
+      "halo_bytes": 18397,
+      "baseline_bytes": 13812,
+      "delta_bytes": 4585
+    },
+    "indexed_vs_xz_9e": {
+      "pass": false,
+      "halo_bytes": 55583,
+      "baseline_bytes": 13812,
+      "delta_bytes": 41771
+    },
+    "compact_manifest_indexed_statement": "Current indexed archive is 55,583 B versus the prior 251,192 B (-195,609 B), but compact solid_files_v1 is no-index only here; the indexed manifest used files_section, so compact manifest did not directly reduce the indexed archive."
+  },
+  "prior_bytes": {
+    "tar.zstd -19": 213001,
+    "tar.xz -9": 208688,
+    "HALO structural solid/no-index": 208376,
+    "HALO structural solid/indexed": 251192,
+    "zip -9": 814357
+  }
+}

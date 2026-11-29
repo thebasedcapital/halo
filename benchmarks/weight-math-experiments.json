@@ -1,0 +1,277 @@
+{
+  "best_classical": {
+    "bytes": 101902308,
+    "name": "zstd -19",
+    "scope": "original bytes",
+    "seconds": 29.731,
+    "verify": true
+  },
+  "best_method": {
+    "bytes": 99554828,
+    "details": {
+      "compressed_from_frame_bytes": 106063217,
+      "frame_bytes": 106063217,
+      "manifest_bytes": 608773,
+      "stream_count": 417,
+      "tensor_count": 272,
+      "types": [
+        "f32",
+        "q4_K",
+        "q5_0",
+        "q6_K",
+        "q8_0"
+      ]
+    },
+    "name": "gguf-quant-possplit+zstd",
+    "scope": "GGUF tensor-aware frame",
+    "seconds": 29.569,
+    "verify": true
+  },
+  "date": "2026-07-06",
+  "gguf": {
+    "alignment": 32,
+    "data_offset": 1785952,
+    "n_kv": 37,
+    "tensor_count": 272,
+    "type_histogram": {
+      "f32": 61,
+      "q4_K": 16,
+      "q5_0": 166,
+      "q6_K": 14,
+      "q8_0": 15
+    },
+    "version": 3
+  },
+  "methods": {
+    "7z -mx=9 solid": {
+      "bytes": 102204278,
+      "scope": "original bytes",
+      "seconds": 18.116,
+      "verify": true
+    },
+    "byteplane16+xz": {
+      "bytes": 102757032,
+      "scope": "reversible byte-plane payload + 16B header",
+      "seconds": 48.104,
+      "verify": true
+    },
+    "byteplane16+zstd": {
+      "bytes": 102545980,
+      "scope": "reversible byte-plane payload + 16B header",
+      "seconds": 29.275,
+      "verify": true
+    },
+    "byteplane2+xz": {
+      "bytes": 102270784,
+      "scope": "reversible byte-plane payload + 16B header",
+      "seconds": 48.196,
+      "verify": true
+    },
+    "byteplane2+zstd": {
+      "bytes": 101887565,
+      "scope": "reversible byte-plane payload + 16B header",
+      "seconds": 29.317,
+      "verify": true
+    },
+    "byteplane4+xz": {
+      "bytes": 102424876,
+      "scope": "reversible byte-plane payload + 16B header",
+      "seconds": 47.564,
+      "verify": true
+    },
+    "byteplane4+zstd": {
+      "bytes": 102112620,
+      "scope": "reversible byte-plane payload + 16B header",
+      "seconds": 29.097,
+      "verify": true
+    },
+    "byteplane8+xz": {
+      "bytes": 102560276,
+      "scope": "reversible byte-plane payload + 16B header",
+      "seconds": 47.88,
+      "verify": true
+    },
+    "byteplane8+zstd": {
+      "bytes": 102352114,
+      "scope": "reversible byte-plane payload + 16B header",
+      "seconds": 28.887,
+      "verify": true
+    },
+    "bzip2 -9": {
+      "bytes": 103450204,
+      "scope": "original bytes",
+      "seconds": 10.533,
+      "verify": true
+    },
+    "gguf-quant-possplit+xz": {
+      "bytes": 99732420,
+      "details": {
+        "compressed_from_frame_bytes": 106063217,
+        "frame_bytes": 106063217,
+        "manifest_bytes": 608773,
+        "stream_count": 417,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "scope": "GGUF tensor-aware frame",
+      "seconds": 48.064,
+      "verify": true
+    },
+    "gguf-quant-possplit+zstd": {
+      "bytes": 99554828,
+      "details": {
+        "compressed_from_frame_bytes": 106063217,
+        "frame_bytes": 106063217,
+        "manifest_bytes": 608773,
+        "stream_count": 417,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "scope": "GGUF tensor-aware frame",
+      "seconds": 29.569,
+      "verify": true
+    },
+    "gguf-quant-split+xz": {
+      "bytes": 100016836,
+      "details": {
+        "compressed_from_frame_bytes": 105524649,
+        "frame_bytes": 105524649,
+        "manifest_bytes": 70205,
+        "stream_count": 19,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "scope": "GGUF tensor-aware frame",
+      "seconds": 48.218,
+      "verify": true
+    },
+    "gguf-quant-split+zstd": {
+      "bytes": 100266723,
+      "details": {
+        "compressed_from_frame_bytes": 105524649,
+        "frame_bytes": 105524649,
+        "manifest_bytes": 70205,
+        "stream_count": 19,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "scope": "GGUF tensor-aware frame",
+      "seconds": 30.131,
+      "verify": true
+    },
+    "gguf-type-solid+xz": {
+      "bytes": 102111004,
+      "details": {
+        "compressed_from_frame_bytes": 105492642,
+        "frame_bytes": 105492642,
+        "manifest_bytes": 38198,
+        "stream_count": 8,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "scope": "GGUF tensor-aware frame",
+      "seconds": 48.208,
+      "verify": true
+    },
+    "gguf-type-solid+zstd": {
+      "bytes": 101859690,
+      "details": {
+        "compressed_from_frame_bytes": 105492642,
+        "frame_bytes": 105492642,
+        "manifest_bytes": 38198,
+        "stream_count": 8,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "scope": "GGUF tensor-aware frame",
+      "seconds": 29.492,
+      "verify": true
+    },
+    "gzip -9": {
+      "bytes": 101982881,
+      "scope": "original bytes",
+      "seconds": 3.962,
+      "verify": true
+    },
+    "rar -m5": {
+      "bytes": 102264030,
+      "scope": "original bytes",
+      "seconds": 5.751,
+      "verify": true
+    },
+    "raw GGUF": {
+      "bytes": 105454432,
+      "scope": "original bytes",
+      "seconds": 0.0,
+      "verify": true
+    },
+    "xz -9e": {
+      "bytes": 102145668,
+      "scope": "original bytes",
+      "seconds": 48.131,
+      "verify": true
+    },
+    "zip -9": {
+      "bytes": 102113479,
+      "scope": "original bytes",
+      "seconds": 2.95,
+      "verify": true
+    },
+    "zstd -19": {
+      "bytes": 101902308,
+      "scope": "original bytes",
+      "seconds": 29.731,
+      "verify": true
+    }
+  },
+  "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+  "raw_bytes": 105454432,
+  "sha256": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+  "tool_availability": {
+    "7z": true,
+    "bzip2": true,
+    "gzip": true,
+    "rar": true,
+    "unrar": true,
+    "xz": true,
+    "zip": true,
+    "zstd": true
+  },
+  "verdict": "GGUF tensor-aware framing is benchmarked, but current split transforms do not yet prove a product-size win"
+}

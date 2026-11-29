@@ -1,0 +1,67 @@
+{
+  "by_modality": {
+    "binary": {
+      "ratios_vs_raw": {
+        "deflate": null,
+        "prior_huffman": null,
+        "prior_range": null,
+        "prior_rans": null,
+        "selected": null,
+        "xz": null
+      },
+      "sizes": {
+        "deflate": 0,
+        "prior_huffman": 0,
+        "prior_range": 0,
+        "prior_rans": 0,
+        "raw": 0,
+        "selected": 0,
+        "xz": 0
+      }
+    },
+    "text": {
+      "ratios_vs_raw": {
+        "deflate": 6.532425068119891,
+        "prior_huffman": 1.0948031783724541,
+        "prior_range": 1.0920105675503324,
+        "prior_rans": 1.091712204007286,
+        "selected": 6.532425068119891,
+        "xz": 6.557439824945296
+      },
+      "sizes": {
+        "deflate": 1835,
+        "prior_huffman": 10949,
+        "prior_range": 10977,
+        "prior_rans": 10980,
+        "raw": 11987,
+        "selected": 1835,
+        "xz": 1828
+      }
+    }
+  },
+  "chunks": 1,
+  "files": 1,
+  "input": "v1.md",
+  "selected_codec_counts": {
+    "deflate": 1
+  },
+  "totals": {
+    "ratios_vs_raw": {
+      "deflate": 6.532425068119891,
+      "prior_huffman": 1.0948031783724541,
+      "prior_range": 1.0920105675503324,
+      "prior_rans": 1.091712204007286,
+      "selected": 6.532425068119891,
+      "xz": 6.557439824945296
+    },
+    "sizes": {
+      "deflate": 1835,
+      "prior_huffman": 10949,
+      "prior_range": 10977,
+      "prior_rans": 10980,
+      "raw": 11987,
+      "selected": 1835,
+      "xz": 1828
+    }
+  }
+}

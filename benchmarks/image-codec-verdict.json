@@ -1,0 +1,45 @@
+{
+  "all_verify_ok": true,
+  "corpus": "benchmarks/corpora/images",
+  "file_count": 8,
+  "methods": {
+    "halo": {
+      "decode_s": 0.0018937370041385293,
+      "encode_s": 0.03259842109400779,
+      "size": 10271,
+      "verify": true
+    },
+    "raw": {
+      "decode_s": null,
+      "encode_s": null,
+      "size": 14547,
+      "verify": true
+    },
+    "tar.xz -9": {
+      "decode_s": 0.004522694973275065,
+      "encode_s": 0.026360618066973984,
+      "size": 10356,
+      "verify": true
+    },
+    "tar.zstd -19": {
+      "decode_s": 0.003743582055903971,
+      "encode_s": 0.054879009956493974,
+      "size": 10583,
+      "verify": true
+    },
+    "zip -9": {
+      "decode_s": 0.004926537978462875,
+      "encode_s": 0.004362741019576788,
+      "size": 14332,
+      "verify": true
+    }
+  },
+  "ratios": {
+    "halo": 1.416317787946646,
+    "raw": 1.0,
+    "tar.xz -9": 1.4046929316338355,
+    "tar.zstd -19": 1.3745629783615232,
+    "zip -9": 1.0150013954786492
+  },
+  "raw_bytes": 14547
+}

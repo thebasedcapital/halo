@@ -1,0 +1,161 @@
+cmake_minimum_required(VERSION 3.20)
+project(halo_native LANGUAGES CXX)
+
+<!-- halo synthetic version 00 file 01 -->
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(HALO_BUILD_LLAMA_TOOLS "Build llama.cpp-backed native HALO tools" OFF)
+set(HALO_LLAMA_INCLUDE_DIR "" CACHE PATH "llama.cpp include directory")
+set(HALO_GGML_INCLUDE_DIR "" CACHE PATH "ggml include directory")
+set(HALO_LLAMA_LIBRARY_DIR "" CACHE PATH "llama.cpp library directory")
+
+add_executable(halo_l1_core native/halo_l1_core.cpp)
+target_compile_options(halo_l1_core PRIVATE -O3 -Wall -Wextra -Wpedantic)
+
+add_executable(halo_gguf_weight_codec native/halo_gguf_weight_codec.cpp)
+target_compile_options(halo_gguf_weight_codec PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_gguf_weight_codec PRIVATE zstd)
+
+add_executable(halo_safetensors_weight_codec native/halo_safetensors_weight_codec.cpp)
+target_compile_options(halo_safetensors_weight_codec PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_safetensors_weight_codec PRIVATE zstd)
+
+add_executable(halo_weight
+  native/halo_weight.cpp
+  native/halo_gguf_weight_codec.cpp
+  native/halo_safetensors_weight_codec.cpp
+)
+target_compile_definitions(halo_weight PRIVATE HALO_WEIGHT_CODEC_LIBRARY)
+target_compile_options(halo_weight PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_weight PRIVATE zstd crypto)
+
+add_executable(halo_weight_smoke_runner native/halo_weight_smoke_runner.cpp)
+target_compile_options(halo_weight_smoke_runner PRIVATE -O3 -Wall -Wextra -Wpedantic)
+
+add_executable(halo_image_info native/halo_image_info.cpp)
+target_compile_options(halo_image_info PRIVATE -O3 -Wall -Wextra -Wpedantic)
+
+add_executable(halo_text_structure native/halo_text_structure.cpp)
+target_compile_options(halo_text_structure PRIVATE -O3 -Wall -Wextra -Wpedantic)
+
+add_library(halo_core_native native/halo_core.cpp)
+target_compile_options(halo_core_native PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_core_native PRIVATE crypto)
+
+add_executable(halo_core_cli native/halo_core_cli.cpp)
+target_compile_options(halo_core_cli PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_core_cli PRIVATE halo_core_native)
+
+add_library(halo_container_native native/halo_container.cpp)
+target_compile_options(halo_container_native PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_container_native PRIVATE z)
+
+add_executable(halo_container_cli native/halo_container_cli.cpp)
+target_compile_options(halo_container_cli PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_container_cli PRIVATE halo_container_native halo_core_native)
+
+add_executable(halo_container_malformed_smoke native/halo_container_malformed_smoke.cpp)
+target_compile_options(halo_container_malformed_smoke PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_container_malformed_smoke PRIVATE halo_container_native)
+
+add_executable(halo_container_mutation_fuzz native/halo_container_mutation_fuzz.cpp)
+target_compile_options(halo_container_mutation_fuzz PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_container_mutation_fuzz PRIVATE halo_container_native)
+
+add_executable(halo_container_mutation_fuzz_asan native/halo_container_mutation_fuzz.cpp native/halo_container.cpp)
+target_compile_options(halo_container_mutation_fuzz_asan PRIVATE -O1 -g -Wall -Wextra -Wpedantic -fno-omit-frame-pointer -fsanitize=address,undefined)
+target_link_options(halo_container_mutation_fuzz_asan PRIVATE -fsanitize=address,undefined)
+target_link_libraries(halo_container_mutation_fuzz_asan PRIVATE z)
+
+add_executable(halo_archive_cli
+  native/halo_archive_cli.cpp
+  native/halo_gguf_weight_codec.cpp
+  native/halo_safetensors_weight_codec.cpp
+)
+target_compile_definitions(halo_archive_cli PRIVATE HALO_WEIGHT_CODEC_LIBRARY)
+target_compile_options(halo_archive_cli PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_archive_cli PRIVATE halo_container_native halo_core_native zstd crypto pthread)
+
+add_executable(halo_bench_container native/halo_bench_container.cpp)
+target_compile_options(halo_bench_container PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bench_container PRIVATE halo_container_native)
+
+add_executable(halo_bench_codec_axis native/halo_bench_codec_axis.cpp)
+target_compile_options(halo_bench_codec_axis PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bench_codec_axis PRIVATE halo_container_native z crypto)
+
+add_executable(halo_bench_text_math native/halo_bench_text_math.cpp)
+target_compile_options(halo_bench_text_math PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bench_text_math PRIVATE halo_container_native z)
+
+add_executable(halo_bench_image native/halo_bench_image.cpp)
+target_compile_options(halo_bench_image PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bench_image PRIVATE halo_container_native)
+
+add_executable(halo_bench_search native/halo_bench_search.cpp)
+target_compile_options(halo_bench_search PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bench_search PRIVATE halo_container_native)
+
+add_executable(halo_bench_weight native/halo_bench_weight.cpp)
+target_compile_options(halo_bench_weight PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bench_weight PRIVATE halo_container_native)
+
+add_executable(halo_bench_research native/halo_bench_research.cpp)
+target_compile_options(halo_bench_research PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bench_research PRIVATE halo_container_native)
+
+add_executable(halo_weight_research native/halo_weight_research.cpp)
+target_compile_options(halo_weight_research PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_weight_research PRIVATE halo_container_native crypto)
+
+add_executable(halo_cli native/halo_cli.cpp)
+target_compile_options(halo_cli PRIVATE -O3 -Wall -Wextra -Wpedantic)
+
+add_executable(demo_compare native/demo_compare.cpp)
+target_compile_options(demo_compare PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(demo_compare PRIVATE z)
+
+add_executable(demo_server native/demo_server.cpp native/demo_compare.cpp)
+target_compile_definitions(demo_server PRIVATE HALO_DEMO_COMPARE_LIBRARY)
+target_compile_options(demo_server PRIVATE -O3 -Wall -Wextra -Wpedantic)
+target_link_libraries(demo_server PRIVATE z pthread)
+
+if(HALO_BUILD_LLAMA_TOOLS)
+  if(NOT HALO_LLAMA_INCLUDE_DIR OR NOT HALO_GGML_INCLUDE_DIR OR NOT HALO_LLAMA_LIBRARY_DIR)
+    message(FATAL_ERROR "HALO_BUILD_LLAMA_TOOLS requires HALO_LLAMA_INCLUDE_DIR, HALO_GGML_INCLUDE_DIR, and HALO_LLAMA_LIBRARY_DIR")
+  endif()
+
+  # Shared LLM codec: persistent llama session + rANS coder over BPE tokens.
+  add_library(halo_llm_codec STATIC native/halo_llm_codec.cpp)
+  target_compile_options(halo_llm_codec PRIVATE -O3 -Wall -Wextra -Wpedantic -fopenmp)
+  target_include_directories(halo_llm_codec PUBLIC ${HALO_LLAMA_INCLUDE_DIR} ${HALO_GGML_INCLUDE_DIR})
+  target_link_directories(halo_llm_codec PUBLIC ${HALO_LLAMA_LIBRARY_DIR})
+  target_link_libraries(halo_llm_codec PUBLIC halo_core_native llama ggml ggml-base ggml-cpu ggml-cuda gomp dl pthread)
+
+  add_executable(halo_llm_codec_hln4_smoke native/halo_llm_codec.cpp)
+  target_compile_definitions(halo_llm_codec_hln4_smoke PRIVATE HALO_LLM_CODEC_HLN4_SMOKE)
+  target_compile_options(halo_llm_codec_hln4_smoke PRIVATE -O3 -Wall -Wextra -Wpedantic -fopenmp)
+  target_include_directories(halo_llm_codec_hln4_smoke PRIVATE ${HALO_LLAMA_INCLUDE_DIR} ${HALO_GGML_INCLUDE_DIR})
+  target_link_directories(halo_llm_codec_hln4_smoke PRIVATE ${HALO_LLAMA_LIBRARY_DIR})
+  target_link_libraries(halo_llm_codec_hln4_smoke PRIVATE halo_core_native llama ggml ggml-base ggml-cpu ggml-cuda gomp dl pthread)
+
+  # In-process neural codec in the container (text→llm-ac); model loaded once.
+  target_sources(halo_archive_cli PRIVATE native/halo_llm_codec.cpp)
+  target_include_directories(halo_archive_cli PRIVATE ${HALO_LLAMA_INCLUDE_DIR} ${HALO_GGML_INCLUDE_DIR})
+  target_link_directories(halo_archive_cli PRIVATE ${HALO_LLAMA_LIBRARY_DIR})
+  target_link_libraries(halo_archive_cli PRIVATE llama ggml ggml-base ggml-cpu ggml-cuda gomp dl pthread)
+  target_compile_definitions(halo_archive_cli PRIVATE HALO_HAS_LLM_CODEC)
+  target_compile_options(halo_archive_cli PRIVATE -fopenmp)
+
+  add_executable(halo_llama_bits native/halo_llama_bits.cpp)
+  target_compile_options(halo_llama_bits PRIVATE -O3 -Wall -Wextra -Wpedantic)
+  target_include_directories(halo_llama_bits PRIVATE ${HALO_LLAMA_INCLUDE_DIR} ${HALO_GGML_INCLUDE_DIR})
+  target_link_directories(halo_llama_bits PRIVATE ${HALO_LLAMA_LIBRARY_DIR})
+  target_link_libraries(halo_llama_bits PRIVATE llama ggml ggml-base ggml-cpu ggml-cuda dl pthread)
+
+  add_executable(halo_llama_roundtrip native/halo_llama_roundtrip.cpp)
+  target_compile_options(halo_llama_roundtrip PRIVATE -O3 -Wall -Wextra -Wpedantic -fopenmp)
+  target_link_libraries(halo_llama_roundtrip PRIVATE halo_llm_codec halo_core_native)
+endif()

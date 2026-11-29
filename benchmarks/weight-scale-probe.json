@@ -1,0 +1,115 @@
+{
+  "best_by_model": {
+    "/home/admin/models/qwen-heretic/requants/Qwen3.5-9B-Claude-4.6-HighIQ-THINKING-HERETIC-UNCENSORED.Q1_0.gguf": {
+      "bytes": 1879629753,
+      "details": {
+        "compressed_from_frame_bytes": 1965880800,
+        "frame_bytes": 1965880800,
+        "manifest_bytes": 363988,
+        "stream_count": 235,
+        "tensor_count": 427,
+        "types": [
+          "f32",
+          "q1_0",
+          "q6_K"
+        ]
+      },
+      "gguf": {
+        "tensor_count": 427,
+        "type_histogram": {
+          "f32": 177,
+          "q1_0": 249,
+          "q6_K": 1
+        }
+      },
+      "method": "gguf-quant-possplit+zstd",
+      "model": "/home/admin/models/qwen-heretic/requants/Qwen3.5-9B-Claude-4.6-HighIQ-THINKING-HERETIC-UNCENSORED.Q1_0.gguf",
+      "raw_bytes": 1965516800,
+      "seconds": 588.019,
+      "verify": true
+    }
+  },
+  "date": "2026-07-06",
+  "models": [
+    "/home/admin/models/qwen-heretic/requants/Qwen3.5-9B-Claude-4.6-HighIQ-THINKING-HERETIC-UNCENSORED.Q1_0.gguf"
+  ],
+  "modes": [
+    "quant-split",
+    "quant-possplit"
+  ],
+  "rows": [
+    {
+      "bytes": 1940474280,
+      "gguf": {
+        "tensor_count": 427,
+        "type_histogram": {
+          "f32": 177,
+          "q1_0": 249,
+          "q6_K": 1
+        }
+      },
+      "method": "zstd -19 original",
+      "model": "/home/admin/models/qwen-heretic/requants/Qwen3.5-9B-Claude-4.6-HighIQ-THINKING-HERETIC-UNCENSORED.Q1_0.gguf",
+      "raw_bytes": 1965516800,
+      "seconds": 544.424,
+      "verify": true
+    },
+    {
+      "bytes": 1891361015,
+      "details": {
+        "compressed_from_frame_bytes": 1965619538,
+        "frame_bytes": 1965619538,
+        "manifest_bytes": 102726,
+        "stream_count": 13,
+        "tensor_count": 427,
+        "types": [
+          "f32",
+          "q1_0",
+          "q6_K"
+        ]
+      },
+      "gguf": {
+        "tensor_count": 427,
+        "type_histogram": {
+          "f32": 177,
+          "q1_0": 249,
+          "q6_K": 1
+        }
+      },
+      "method": "gguf-quant-split+zstd",
+      "model": "/home/admin/models/qwen-heretic/requants/Qwen3.5-9B-Claude-4.6-HighIQ-THINKING-HERETIC-UNCENSORED.Q1_0.gguf",
+      "raw_bytes": 1965516800,
+      "seconds": 585.946,
+      "verify": true
+    },
+    {
+      "bytes": 1879629753,
+      "details": {
+        "compressed_from_frame_bytes": 1965880800,
+        "frame_bytes": 1965880800,
+        "manifest_bytes": 363988,
+        "stream_count": 235,
+        "tensor_count": 427,
+        "types": [
+          "f32",
+          "q1_0",
+          "q6_K"
+        ]
+      },
+      "gguf": {
+        "tensor_count": 427,
+        "type_histogram": {
+          "f32": 177,
+          "q1_0": 249,
+          "q6_K": 1
+        }
+      },
+      "method": "gguf-quant-possplit+zstd",
+      "model": "/home/admin/models/qwen-heretic/requants/Qwen3.5-9B-Claude-4.6-HighIQ-THINKING-HERETIC-UNCENSORED.Q1_0.gguf",
+      "raw_bytes": 1965516800,
+      "seconds": 588.019,
+      "verify": true
+    }
+  ],
+  "scope": "scale probe: zstd baseline plus selected exact HALO GGUF frame modes"
+}

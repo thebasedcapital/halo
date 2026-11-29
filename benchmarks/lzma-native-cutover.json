@@ -1,0 +1,113 @@
+{
+  "scope": "Dependency-free XZ/LZMA2 cutover: native encoder/decoder, archive payloads/CSV/JSONL/solid_files_v2, and HPS1 PNG envelopes.",
+  "reference_tools": "XZ Utils/liblzma 5.8.3; pre-swarm /tmp/halo-final/{halo_archive_cli,halo_container_cli}",
+  "build_directory": "/tmp/halo-build-LzmaNative",
+  "raw_test_output": "artifact://1041",
+  "validation_commands": [
+    "cmake --build /tmp/halo-build-LzmaNative --target halo_lzma_test halo_lzma_test_asan halo_archive_cli halo_container_cli -j2",
+    "/tmp/halo-build-LzmaNative/halo_lzma_test_asan tests/fixtures/lzma",
+    "python3 tests/lzma/test_compat.py /tmp/halo-build-LzmaNative/halo_lzma_test --payload-dir /tmp/halo-build-LzmaNative/existing-xz --benchmark",
+    "python3 tests/lzma/test_archive_compat.py /tmp/halo-build-LzmaNative/halo_archive_cli /tmp/halo-build-LzmaNative/halo_container_cli /tmp/halo-final/halo_archive_cli /tmp/halo-final/halo_container_cli --corpora"
+  ],
+  "compatibility": {
+    "preexisting_halo_archives_scanned": 4612,
+    "xz_magic_candidates": 158,
+    "unique_valid_archive_xz_streams": 38,
+    "archive_filter_inventory": "All valid extracted archive streams used only LZMA2; dictionary declarations ranged from 4KiB through 64MiB. BCJ is rejected; delta decoding is additionally covered by a fixture.",
+    "fixture_streams": 12,
+    "nested_golden_payloads": 7,
+    "python_payload_comparisons": 45,
+    "generated_large_xz_streams": 6,
+    "native_encoder_real_xz_and_python_oracle_roundtrips": 6,
+    "asan_ubsan_mutations": 5000,
+    "mutations_accepted": 1,
+    "mutations_note": "Check-none streams can legitimately accept mutations; checked accepted streams are required to preserve the original output. No sanitizer findings.",
+    "golden_archives_verified_and_unpacked": 5,
+    "golden_original_file_count": 731,
+    "golden_original_bytes_exact": true,
+    "fixture_files": 33,
+    "fixture_bytes": 225253
+  },
+  "fresh_png_archive_interoperability": {
+    "native_archive_bytes": 10780,
+    "reference_archive_bytes": 11005,
+    "delta_bytes": -225,
+    "chosen_chunk_codecs": {"18": 1, "255": 1, "14": 3, "1": 2},
+    "original_file_count": 8,
+    "native_and_reference_decoder_exact": true,
+    "scope": "Fresh native --codec auto --no-index --no-context --no-solid pack of benchmarks/corpora/images; three newly encoded HPS1/LC0 XZ envelopes accepted by the old pre-swarm binary as well as the native binary."
+  },
+  "canonical_tar_benchmarks": {
+    "b3": {
+      "raw_bytes": 5816320,
+      "raw_sha256": "b6dcd4572149e138cca6cdbdbd1b176555c59fcc512d3e4ee14cd7ad59702467",
+      "native_bytes": 72104,
+      "xz_9e_bytes": 70240,
+      "delta_bytes": 1864,
+      "delta_percent": 2.653758542141227,
+      "native_ratio": 80.66570509264396,
+      "xz_9e_ratio": 82.80637813211845,
+      "native_encode_seconds": 9.28601,
+      "xz_encode_seconds": 5.623723183001857,
+      "native_encode_MB_s": 0.6263529761436828,
+      "xz_encode_MB_s": 1.0342472078960576,
+      "native_decode_MB_s": 47.13769349217927,
+      "xz_decode_MB_s": 212.1605051468407
+    },
+    "b4": {
+      "raw_bytes": 3287040,
+      "raw_sha256": "64d077f5b114782a674a448ce3bfff7e35fa29ef0a263a3f75c69dda628dde3c",
+      "native_bytes": 15008,
+      "xz_9e_bytes": 13572,
+      "delta_bytes": 1436,
+      "delta_percent": 10.580607132331266,
+      "native_ratio": 219.01918976545844,
+      "xz_9e_ratio": 242.19274977895668,
+      "native_encode_seconds": 3.43532,
+      "xz_encode_seconds": 2.4352123879943974,
+      "native_encode_MB_s": 0.9568366265733614,
+      "xz_encode_MB_s": 1.3497960244474423,
+      "native_decode_MB_s": 56.41524686304495,
+      "xz_decode_MB_s": 474.5769484783981
+    },
+    "measurement": "Single runs on a shared machine. Native timing is codec-only steady_clock; xz timing is wall-clock including launch. These are not isolated CPU throughput measurements."
+  },
+  "auto_pack_comparison": {
+    "flags": ["--no-index", "--no-context", "--parity", "off", "--solid", "--codec", "auto"],
+    "b3": {
+      "reference_archive_bytes": 43107,
+      "native_archive_bytes": 43123,
+      "delta_bytes": 16,
+      "delta_percent": 0.03711694156400824,
+      "reference_pack_seconds": 228.21371186699253,
+      "native_pack_seconds": 182.8079111839761,
+      "reference_and_native_chunk_codecs": {"18": 1},
+      "reference_and_native_hcm2_payload_bytes": 41604,
+      "xz_data_chunk_count": 0,
+      "reference_and_native_solid_files_v2_section_codec": "halo-solid-files-v2-xz",
+      "restored_file_count": 720,
+      "original_bytes_exact": true
+    },
+    "b4": {
+      "reference_archive_bytes": 7397,
+      "native_archive_bytes": 7397,
+      "delta_bytes": 0,
+      "delta_percent": 0,
+      "reference_pack_seconds": 84.18928388500353,
+      "native_pack_seconds": 84.21681639296003,
+      "reference_and_native_chunk_codecs": {"18": 1},
+      "reference_and_native_hcm2_payload_bytes": 6824,
+      "xz_data_chunk_count": 0,
+      "reference_and_native_solid_files_v2_section_codec": "halo-solid-files-v2-zlib",
+      "restored_file_count": 89,
+      "original_bytes_exact": true
+    },
+    "conclusion": "On these B3/B4 auto packs, XZ did not beat HCM2 for data chunks; HCM2 remained selected in both. XZ remained selected for B3's compact solid_files_v2 metadata section, whose competition is zlib/raw, not HCM2/zstd. No universal win/loss claim is made outside the measured corpora.",
+    "measurement": "Both binaries were restricted to the same two available CPUs. Native binary includes other dependency cutovers, so timing/size differences are not an isolated causal XZ experiment."
+  },
+  "dependency_grep": {
+    "production_libraries_and_clis": "No matches for lzma.h include, std::system, popen, xz_encode_external, xz_decode_external in the production source paths checked.",
+    "native_and_cmake": "No matches for a lzma.h include anywhere in native, or a target_link_libraries line linking liblzma. Benchmark/demo/test subprocess tooling remains intentionally outside the library/CLI constraint."
+  },
+  "limitations": "The native encoder is not byte-identical to xz; old streams and reconstructed original files are compatible. Raw-tar XZ compression remains 2.65% larger on B3 and 10.58% larger on B4 than xz -9e, and measured decoding is slower. The auto archive outcomes above show no material whole-archive size regression."
+}

@@ -1,0 +1,70 @@
+{
+  "prior": {
+    "64": {
+      "bytes": 65536,
+      "sha256": "d1fa94f1778c1a373b55c66a0ac8cc919cef389f008943414baa753a3b15607b"
+    },
+    "256": {
+      "bytes": 262144,
+      "sha256": "1222b49165122c8ed58cea10fce03e6e5d6508c98d38d5922def409c8546dee3"
+    },
+    "1024": {
+      "bytes": 1048576,
+      "sha256": "5edf9239332cce41dc72502e0a3e332b5cd3f95ef2becc1c291a77b48d0d6050"
+    }
+  },
+  "sources": [
+    {
+      "file": "LIBUV-LICENSE.txt",
+      "bytes": 1079,
+      "sha256": "16de0c32b265cb7d46a6d3bd614f259dd4d693a5e26b3407b04aae8d73041f0c"
+    },
+    {
+      "file": "SQLITE-LICENSE.txt",
+      "bytes": 3518,
+      "sha256": "4e57d9ac979f1c9872e69799c2597eeef4c6ce7224f3ede0bf9dc8d217b1e65d"
+    },
+    {
+      "file": "holdout-dubliners.txt",
+      "bytes": 405706,
+      "sha256": "6be7d8400ac2549459307d1c1a20a25c86a736984269d3e9d989c817814be60c"
+    },
+    {
+      "file": "persuasion.txt",
+      "bytes": 497555,
+      "sha256": "64ffb821b9e9eb1040c103a44c28893c94ebe33ffbb911288b5022efaecbfefc"
+    },
+    {
+      "file": "roughing-it.txt",
+      "bytes": 996326,
+      "sha256": "510fbf11300ad9daefa93e4c85cbc8fafc93d1fba0f586fa1a022eb8ba7ef45d"
+    },
+    {
+      "file": "sqlite3.h",
+      "bytes": 690838,
+      "sha256": "068f6e5a74f493589d53db85ae489c9e29793e39a4a6d6777f0b109a2fd73a5e"
+    }
+  ],
+  "heldout": [
+    {
+      "file": "dubliners.txt",
+      "bytes": 262144,
+      "sha256": "0ef5765e8db0abd769cb1a0b5b9e52551bac85c772d32fc1ff2b9996872e4254"
+    },
+    {
+      "file": "stations.json",
+      "bytes": 202712,
+      "sha256": "be7e431fbd38bb3db54ba464d6c9673acb84c4be63f0c20a96ca6ca5b5d3110b"
+    },
+    {
+      "file": "uv.h",
+      "bytes": 73038,
+      "sha256": "bb9ed99b80cd22c58361bffdfbb2aa7029ce0391cde616745c0072a6f3c03219"
+    }
+  ],
+  "sqlite3.h": {
+    "path": "/usr/include/sqlite3.h",
+    "bytes": 690838,
+    "sha256": "068f6e5a74f493589d53db85ae489c9e29793e39a4a6d6777f0b109a2fd73a5e"
+  }
+}

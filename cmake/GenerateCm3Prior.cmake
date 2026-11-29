@@ -1,0 +1,15 @@
+# Build-host independent: no compiler, Python, objcopy or target execution.
+if(NOT DEFINED INPUT OR NOT DEFINED OUTPUT)
+  message(FATAL_ERROR "Pass -DINPUT=<prior.bin> -DOUTPUT=<prior.inc>")
+endif()
+file(SIZE "${INPUT}" prior_size)
+file(SHA256 "${INPUT}" prior_sha256)
+if(NOT prior_size EQUAL 1048576 OR NOT prior_sha256 STREQUAL "5edf9239332cce41dc72502e0a3e332b5cd3f95ef2becc1c291a77b48d0d6050")
+  message(FATAL_ERROR "HCM3 static prior size or SHA-256 mismatch")
+endif()
+file(READ "${INPUT}" prior_hex HEX)
+# Short lines keep generated diagnostics and compiler input manageable.
+string(REPEAT "[0-9a-f][0-9a-f]" 32 prior_line_pattern)
+string(REGEX REPLACE "(${prior_line_pattern})" "\\1\n" prior_hex "${prior_hex}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," prior_literals "${prior_hex}")
+file(WRITE "${OUTPUT}" "// Generated from the pinned HCM3 prior; do not edit.\n${prior_literals}\n")

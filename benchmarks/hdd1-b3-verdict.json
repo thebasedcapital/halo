@@ -1,0 +1,208 @@
+{
+  "date": "2026-07-08",
+  "design": "benchmarks/hdd1-hsy1-design.md Parts 0-1",
+  "status": "FAIL",
+  "pass_rule": "best byte-exact HALO <= pinned B3 tar.xz -9e bytes",
+  "corpus": {
+    "name": "b3_halo_versions_small",
+    "path": "build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small",
+    "raw_bytes": 5224797,
+    "file_count": 720,
+    "canonical_tar_sha256": "b6dcd4572149e138cca6cdbdbd1b176555c59fcc512d3e4ee14cd7ad59702467",
+    "generator_command": "python3 benchmarks/corpora/gen/generate_corpus.py b3_halo_versions_small build/corpora-pin/b3_halo_versions_small-run1 --overwrite"
+  },
+  "baselines": [
+    {
+      "method": "tar.xz -9",
+      "bytes": 71940,
+      "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b3_halo_versions_small-run1 -cf - halo-versions-small | xz -9 -c > build/corpora-pin/baselines/b3_halo_versions_small.tar_xz_9"
+    },
+    {
+      "method": "tar.xz -9e",
+      "bytes": 70240,
+      "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b3_halo_versions_small-run1 -cf - halo-versions-small | xz -9e -c > build/corpora-pin/baselines/b3_halo_versions_small.tar_xz_9e"
+    },
+    {
+      "method": "tar.zstd -19",
+      "bytes": 77076,
+      "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b3_halo_versions_small-run1 -cf - halo-versions-small | zstd -19 -q -c > build/corpora-pin/baselines/b3_halo_versions_small.tar_zstd_19"
+    }
+  ],
+  "halo": [
+    {
+      "name": "b3_halo_default",
+      "bytes": 101911,
+      "pack_seconds": 6.553365640997072,
+      "verify_seconds": 38.68812811499811,
+      "unpack_seconds": 40.05934256700857,
+      "verify_ok": true,
+      "diff_ok": true,
+      "chunk_count": 1,
+      "payload_store_bytes": 65124,
+      "metadata_footer_bytes": 36723,
+      "codec_histogram": {
+        "10": 1
+      },
+      "manifest_kind": "solid_files_v1",
+      "delta_metadata": null,
+      "archive": "build/hdd1-b3-verdict/b3_halo_default.halo",
+      "pack_command": "build/cmake-native/halo_archive_cli pack build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small build/hdd1-b3-verdict/b3_halo_default.halo",
+      "verify_command": "build/cmake-native/halo_archive_cli verify build/hdd1-b3-verdict/b3_halo_default.halo",
+      "unpack_command": "build/cmake-native/halo_archive_cli unpack build/hdd1-b3-verdict/b3_halo_default.halo build/hdd1-b3-verdict/b3_halo_default_out --overwrite",
+      "diff_command": "diff -qr build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small build/hdd1-b3-verdict/b3_halo_default_out"
+    },
+    {
+      "name": "b3_halo_delta_tau080",
+      "bytes": 177537,
+      "pack_seconds": 9.657606154010864,
+      "verify_seconds": 15.845877515996108,
+      "unpack_seconds": 16.233441479998874,
+      "verify_ok": true,
+      "diff_ok": true,
+      "chunk_count": 435,
+      "payload_store_bytes": 75742,
+      "metadata_footer_bytes": 101731,
+      "codec_histogram": {
+        "12": 434,
+        "10": 1
+      },
+      "manifest_kind": "files",
+      "delta_metadata": {
+        "codec": "delta-zstd",
+        "depth_cap": 4,
+        "enabled": true,
+        "min_raw_bytes": 4096,
+        "tau": 0.8
+      },
+      "archive": "build/hdd1-b3-verdict/b3_halo_delta_tau080.halo",
+      "pack_command": "build/cmake-native/halo_archive_cli pack build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small build/hdd1-b3-verdict/b3_halo_delta_tau080.halo --delta",
+      "verify_command": "build/cmake-native/halo_archive_cli verify build/hdd1-b3-verdict/b3_halo_delta_tau080.halo",
+      "unpack_command": "build/cmake-native/halo_archive_cli unpack build/hdd1-b3-verdict/b3_halo_delta_tau080.halo build/hdd1-b3-verdict/b3_halo_delta_tau080_out --overwrite",
+      "diff_command": "diff -qr build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small build/hdd1-b3-verdict/b3_halo_delta_tau080_out"
+    },
+    {
+      "name": "b3_halo_delta_tau070",
+      "bytes": 178299,
+      "pack_seconds": 9.443327658009366,
+      "verify_seconds": 16.60884672800603,
+      "unpack_seconds": 16.088980204003747,
+      "verify_ok": true,
+      "diff_ok": true,
+      "chunk_count": 437,
+      "payload_store_bytes": 76235,
+      "metadata_footer_bytes": 102000,
+      "codec_histogram": {
+        "12": 436,
+        "10": 1
+      },
+      "manifest_kind": "files",
+      "delta_metadata": {
+        "codec": "delta-zstd",
+        "depth_cap": 4,
+        "enabled": true,
+        "min_raw_bytes": 4096,
+        "tau": 0.7
+      },
+      "archive": "build/hdd1-b3-verdict/b3_halo_delta_tau070.halo",
+      "pack_command": "build/cmake-native/halo_archive_cli pack build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small build/hdd1-b3-verdict/b3_halo_delta_tau070.halo --delta --delta-tau 0.70",
+      "verify_command": "build/cmake-native/halo_archive_cli verify build/hdd1-b3-verdict/b3_halo_delta_tau070.halo",
+      "unpack_command": "build/cmake-native/halo_archive_cli unpack build/hdd1-b3-verdict/b3_halo_delta_tau070.halo build/hdd1-b3-verdict/b3_halo_delta_tau070_out --overwrite",
+      "diff_command": "diff -qr build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small build/hdd1-b3-verdict/b3_halo_delta_tau070_out"
+    },
+    {
+      "name": "b3_halo_delta_tau090",
+      "bytes": 177336,
+      "pack_seconds": 9.618680973988376,
+      "verify_seconds": 15.99083901999984,
+      "unpack_seconds": 16.93524613599584,
+      "verify_ok": true,
+      "diff_ok": true,
+      "chunk_count": 434,
+      "payload_store_bytes": 75727,
+      "metadata_footer_bytes": 101545,
+      "codec_histogram": {
+        "12": 433,
+        "10": 1
+      },
+      "manifest_kind": "files",
+      "delta_metadata": {
+        "codec": "delta-zstd",
+        "depth_cap": 4,
+        "enabled": true,
+        "min_raw_bytes": 4096,
+        "tau": 0.9
+      },
+      "archive": "build/hdd1-b3-verdict/b3_halo_delta_tau090.halo",
+      "pack_command": "build/cmake-native/halo_archive_cli pack build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small build/hdd1-b3-verdict/b3_halo_delta_tau090.halo --delta --delta-tau 0.90",
+      "verify_command": "build/cmake-native/halo_archive_cli verify build/hdd1-b3-verdict/b3_halo_delta_tau090.halo",
+      "unpack_command": "build/cmake-native/halo_archive_cli unpack build/hdd1-b3-verdict/b3_halo_delta_tau090.halo build/hdd1-b3-verdict/b3_halo_delta_tau090_out --overwrite",
+      "diff_command": "diff -qr build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small build/hdd1-b3-verdict/b3_halo_delta_tau090_out"
+    }
+  ],
+  "oracle_bound": {
+    "kind": "out-of-container oracle bound",
+    "reason": "DonorDelta exposed no CLI oracle-donor hook; approximated with zstd --patch-from=prev cur per file and added no-delta HALO header+metadata+footer overhead.",
+    "versions": 15,
+    "files": 720,
+    "paired_prev_files": 672,
+    "standalone_files": 48,
+    "zstd_payload_sum_bytes": 114622,
+    "seconds": 3.3818502009962685,
+    "sample_command": "zstd -19 --patch-from build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small/v00/00_.soulforge__sessions__b19c3521-3c4a-4a87-845e-2b2e375a34e5__meta.json -q -f build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small/v01/00_.soulforge__sessions__b19c3521-3c4a-4a87-845e-2b2e375a34e5__meta.json -o build/hdd1-b3-verdict/oracle-zstd-patch/v01__00_.soulforge__sessions__b19c3521-3c4a-4a87-845e-2b2e375a34e5__meta.json.zst",
+    "commands_note": "One zstd invocation per file; full per-file commands in build/hdd1-b3-verdict/oracle-zstd-patch-rows.json",
+    "no_delta_header_metadata_footer_overhead_bytes": 36787,
+    "oracle_bound_bytes": 151409,
+    "routing_vs_oracle_gap_best_delta_bytes": 25927
+  },
+  "routing_vs_oracle_gap_bytes": 25927,
+  "verdict": {
+    "best_halo_method": "b3_halo_default",
+    "best_halo_bytes": 101911,
+    "xz9e_bytes": 70240,
+    "delta_bytes_vs_xz9e": 31671,
+    "pass": false,
+    "best_delta_method": "b3_halo_delta_tau090",
+    "best_delta_bytes": 177336,
+    "best_delta_vs_no_delta_bytes": 75425
+  },
+  "b4_delta_check": {
+    "corpus": "b4_docs_json_corpus",
+    "path": "build/corpora-pin/b4_docs_json_corpus-run1/docs-json-corpus",
+    "raw_bytes": 3233189,
+    "file_count": 89,
+    "canonical_tar_sha256": "64d077f5b114782a674a448ce3bfff7e35fa29ef0a263a3f75c69dda628dde3c",
+    "baselines": {
+      "tar.xz -9": {
+        "bytes": 13868,
+        "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b4_docs_json_corpus-run1 -cf - docs-json-corpus | xz -9 -c > build/corpora-pin/baselines/b4_docs_json_corpus.tar_xz_9"
+      },
+      "tar.xz -9e": {
+        "bytes": 13572,
+        "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b4_docs_json_corpus-run1 -cf - docs-json-corpus | xz -9e -c > build/corpora-pin/baselines/b4_docs_json_corpus.tar_xz_9e"
+      },
+      "tar.zstd -19": {
+        "bytes": 19191,
+        "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b4_docs_json_corpus-run1 -cf - docs-json-corpus | zstd -19 -q -c > build/corpora-pin/baselines/b4_docs_json_corpus.tar_zstd_19"
+      }
+    },
+    "halo_default_bytes": 18397,
+    "halo_delta_tau080_bytes": 40060,
+    "delta_gain_bytes": -21663,
+    "delta_gain_percent": -117.75289449366744,
+    "verify_ok": true,
+    "diff_ok": true,
+    "commands": [
+      "build/cmake-native/halo_archive_cli pack build/corpora-pin/b4_docs_json_corpus-run1/docs-json-corpus build/hdd1-b3-verdict/b4_halo_default.halo",
+      "build/cmake-native/halo_archive_cli verify build/hdd1-b3-verdict/b4_halo_default.halo",
+      "build/cmake-native/halo_archive_cli unpack build/hdd1-b3-verdict/b4_halo_default.halo build/hdd1-b3-verdict/b4_halo_default_out --overwrite",
+      "diff -qr build/corpora-pin/b4_docs_json_corpus-run1/docs-json-corpus build/hdd1-b3-verdict/b4_halo_default_out",
+      "build/cmake-native/halo_archive_cli pack build/corpora-pin/b4_docs_json_corpus-run1/docs-json-corpus build/hdd1-b3-verdict/b4_halo_delta_tau080.halo --delta",
+      "build/cmake-native/halo_archive_cli verify build/hdd1-b3-verdict/b4_halo_delta_tau080.halo",
+      "build/cmake-native/halo_archive_cli unpack build/hdd1-b3-verdict/b4_halo_delta_tau080.halo build/hdd1-b3-verdict/b4_halo_delta_tau080_out --overwrite",
+      "diff -qr build/corpora-pin/b4_docs_json_corpus-run1/docs-json-corpus build/hdd1-b3-verdict/b4_halo_delta_tau080_out"
+    ]
+  },
+  "build_command": "cmake --build build/cmake-native --target halo_archive_cli",
+  "raw_results": "build/hdd1-b3-verdict/raw-halo-results.json",
+  "oracle_rows": "build/hdd1-b3-verdict/oracle-zstd-patch-rows.json"
+}

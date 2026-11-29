@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HALO Results — measured wins, honest losses</title>
+  <meta name="description" content="Current HCM3 complete-archive and enwik8 results, byte-exact gzip recompression, zero third-party dependencies, knowledge-pack priming, Weissman scores, and MCP evidence. Every claim names scope and source.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav" aria-label="Primary navigation">
+    <a class="nav__brand" href="index.html">HALO</a>
+    <nav class="nav__links" aria-label="Site">
+      <a href="index.html#what">What it is</a>
+      <a href="index.html#start">Get started</a>
+      <a href="how-it-works.html">How it works</a>
+      <a href="results.html" aria-current="page">Results</a>
+      <a href="index.html#agent-access">Agent demo</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="section" aria-labelledby="results-title">
+      <p class="kicker">Evidence, not vibes</p>
+      <h1 id="results-title">Measured wins. Honest losses.</h1>
+      <p class="section__lede">Every result names its corpus, codec, comparison, and source. Current HCM3 results are separated from frozen HCM1/HCM2 history; raw streams are not complete archives, and a shared prime is not free storage.</p>
+    </section>
+
+    <section class="card" id="bounded" aria-labelledby="archive-title">
+      <p class="eyebrow">Pinned HALO benchmark corpora</p>
+      <h2 id="archive-title">5.2 MB of repo history &rarr; 41,851 B.</h2>
+      <p>HALO&rsquo;s pinned B3 corpus contains 15 versions and 720 files. This is a measured workload, not a general claim about source repositories. The default HCM3 rows count complete archives, with index/context/parity disabled (run <code>20261021T035543.313258Z-fk7g2wh7</code>, zero-dependency HCM3 build). The opt-in max profile uses the built-in prior; its training data ships in the executable, not each archive.</p>
+      <div class="table-wrap">
+        <table class="results">
+          <thead><tr><th>Corpus</th><th>Input / scope</th><th>Default HCM3</th><th>--profile max</th><th>Same-corpus tar.xz -9e</th></tr></thead>
+          <tbody>
+            <tr><td>B3 source-history corpus</td><td>5.2 MB; 720 files; 15 versions</td><td><strong>41,851 B</strong></td><td><strong>40,948 B</strong></td><td><strong>70,240 B</strong></td></tr>
+            <tr><td>B4 docs/JSON corpus</td><td>3.2 MB</td><td><strong>7,299 B</strong></td><td><strong>6,517 B</strong></td><td><strong>13,572 B</strong></td></tr>
+            <tr><td>B5 supported compressed containers</td><td>Pinned mixed-container corpus</td><td><strong>66,879 B</strong></td><td>Not measured here</td><td><strong>266,484 B</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>What about an actual search index?</strong> The compact MAN4/HIDX4 build wrote <strong>52,069 B for indexed B3</strong> and <strong>9,020 B for indexed B4</strong> with the same other score-profile flags. That includes the index: B3 remains smaller than its 70,240-byte canonical tar.xz control. Indexed retrieval and no-index ratio scores are separate configurations; the live demo uses indexed B3 and shows actual MCP <code>bytes_consulted</code>.</p>
+      <p class="source">Source: <code>benchmarks/autoresearch.md</code>, HCM3 integrated run <code>20261021T035543.313258Z-fk7g2wh7/results.json</code>, <code>correctness_failures=0</code>, plus the HCM3 max-profile measurements. Sizes include archive framing and logical-root metadata. These are not the older HCM1/HCM2 results.</p>
+    </section>
+
+    <section class="section card" id="containers" aria-labelledby="containers-title">
+      <p class="eyebrow">Existing compressed artifacts, not just folders</p>
+      <h2 id="containers-title">Live: a 319,337-byte .tar.gz &rarr; 7,717 B. Identical file back.</h2>
+      <p>The pinned B4 docs/JSON tree was serialized with Python <code>tarfile.GNU_FORMAT</code>, sorted paths, uid/gid/mtime zero, and normalized 0755/0644 modes, then compressed using GNU <code>gzip -n -9</code>. The fresh live run packed that existing <code>.tar.gz</code> as a one-file HALO archive: <strong>319,337 B &rarr; 7,717 B</strong>, a <strong>41.38&times;</strong> ratio (311,620 B fewer). Unpack restored the original compressed wrapper byte-for-byte, checked with <code>cmp</code> and matching SHA-256, not just equivalent extracted files.</p>
+      <p><strong>Earlier recorded wrapper:</strong> <strong>320,245 B &rarr; 7,718 B</strong>, 41.49&times;, with identical compressed bytes returned. That earlier wrapper is not the exact same serialized byte stream as the current normalized live control; its counts are retained as historical evidence, not substituted into the fresh demo.</p>
+      <p><strong>A separate fresh B3 control:</strong> deterministic GNU tar of the full pinned history, measured with committed HCM3 <code>c26a9e5</code>. Each wrapper was packed as a one-file HALO archive with index/context/parity off, then unpacked and compared byte-for-byte.</p>
+      <div class="table-wrap">
+        <table class="results">
+          <thead><tr><th>B3 input wrapper</th><th>Original bytes</th><th>Complete HALO bytes</th><th>Encode / decode seconds</th><th>Exact wrapper back</th></tr></thead>
+          <tbody>
+            <tr><td>GNU .tar</td><td>5,816,320</td><td>42,426</td><td>173.70 / 131.06</td><td>Yes</td></tr>
+            <tr><td>GNU .tar + gzip -n -9</td><td>1,091,405</td><td>42,500</td><td>117.76 / 118.65</td><td>Yes</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="callout"><strong>Bounded claim:</strong> supported gzip/DEFLATE reconstruction plus a highly structured pinned corpus. This is not a promise of 41&times; on arbitrary gzip files or encrypted/already-compressed data. The live demo prints current bytes and exact identity; it does not replay this result.</p>
+      <p class="source">Sources: <code>demo/hackathon/demo.py</code>, live recompression act; <code>benchmarks/autoresearch.md</code>, compressed-container measurements. This tar serialization is explicitly distinct from the GNU-tar folder controls below.</p>
+    </section>
+
+    <section class="section card" id="dependencies" aria-labelledby="dependencies-title">
+      <p class="eyebrow">Build and runtime, not a bundled dependency list</p>
+      <h2 id="dependencies-title">Zero third-party dependencies.</h2>
+      <p>HALO libraries and CLIs use only the C++20 standard library and OS syscalls. The native binaries link libc/libstdc++; standard libm/libgcc compiler-runtime support may also appear. There is no dynamically linked zlib, liblzma, OpenSSL, or external model runtime.</p>
+      <pre class="term"><code>readelf -d /path/to/halo_archive_cli</code></pre>
+      <p>The live demo prints every <code>NEEDED</code> entry and fails on libraries outside the standard runtime allowlist. Compiler/CMake, Python, the official Python MCP SDK, and competitor CLIs are development/demo tooling, not dependencies of HALO&rsquo;s libraries or CLIs.</p>
+      <p class="source">Sources: <code>CMakeLists.txt</code>; <code>demo/hackathon/demo.py</code>, live readelf scoreboard proof.</p>
+    </section>
+
+    <section class="section card" id="enwik8" aria-labelledby="enwik8-title">
+      <p class="eyebrow">Standard corpus, explicit scope</p>
+      <h2 id="enwik8-title">enwik8: 1.530669 bits/char, 22.95% smaller than xz -9e.</h2>
+      <p>The full <strong>100,000,000-byte</strong> Wikipedia input, encoded as a <strong>raw HCM3 stream</strong>: <strong>19,133,360 B</strong> vs the earlier same-machine <code>xz -9e -T1</code> control, <strong>24,831,648 B</strong>. The built-in-prior HBP3 stream wrote <strong>19,145,245 B</strong>. Both roundtrips compared the complete restored byte vector exactly. These are raw streams, excluding HALO archive framing; neither is the neural lane or an enwik8 slice.</p>
+      <div class="table-wrap">
+        <table class="results">
+          <thead><tr><th>Method</th><th>Compressed bytes / bits per char</th><th>Encode / decode seconds</th><th>Peak RSS (KiB)</th><th>Evidence</th></tr></thead>
+          <tbody>
+            <tr><td>HCM3 plain raw stream</td><td><strong>19,133,360 B / 1.5306688</strong></td><td>2,164.58 / 1,605.54</td><td>669,580</td><td>Full byte-exact roundtrip</td></tr>
+            <tr><td>HBP3 built-in-prior raw stream</td><td><strong>19,145,245 B / 1.5316196</strong></td><td>2,251.35 / 1,646.45</td><td>1,209,980</td><td>Full byte-exact roundtrip; 11,885 B larger than plain</td></tr>
+            <tr><td>HCM2 (frozen historical lane)</td><td>19,309,846 B / 1.54478768</td><td>Historical run</td><td>Not remeasured here</td><td>Earlier local roundtrip evidence</td></tr>
+            <tr><td><code>xz -9e -T1</code></td><td>24,831,648 B / 1.98653184</td><td>Historical control</td><td>Not remeasured here</td><td>Earlier same-machine comparison</td></tr>
+            <tr><td>paq8f -7</td><td>18,289,559 B</td><td>Published reference</td><td>&mdash;</td><td>Published archive, smaller than HALO</td></tr>
+            <tr><td>phda9 (listed Hutter record)</td><td>15,242,496 B</td><td>Published reference</td><td>&mdash;</td><td>Published archive, smaller than HALO</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="callout"><strong>Honest losses:</strong> HALO does not beat paq8f or the listed Hutter record. Reference archives and HALO&rsquo;s raw streams are not identical packaging. The built-in prior is <strong>11,885 B worse</strong> than plain HCM3 on full enwik8, despite improving B3/B4. Context mixing also costs substantial CPU and RAM: this is archival compression, not interactive speed.</p>
+      <p>Measured 2026-10-21 with a standalone <code>g++ -std=c++20 -O3</code> driver linked directly to <code>native/halo_cm3.cpp</code> and its built-in prior from committed source <code>c26a9e5</code>. Wall times include contention from concurrent work; they are not isolated-core throughput claims. Encode/decode run in one process: HBP3 encode includes cold prior construction; decode reuses the warm process-wide prior. Peak RSS covers the entire roundtrip process, including input/output buffers. Later compatible speed optimizations do not change these frozen-source timings.</p>
+      <p class="source">Sources: <code>benchmarks/autoresearch.md</code>, full HCM3/HBP3 enwik8 measurements; <a href="https://prize.hutter1.net/">Hutter Prize published references</a>; input <a href="https://mattmahoney.net/dc/enwik8.zip">enwik8.zip</a>. Input SHA-256: <code>2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8</code>.</p>
+    </section>
+
+    <section class="section card" id="knowledge-packs" aria-labelledby="prime-title">
+      <p class="eyebrow">Knowledge packs / --prime</p>
+      <h2 id="prime-title">Send what the reader does not already know.</h2>
+      <p>B3&rsquo;s <strong>8 newer versions (v07&ndash;v14)</strong>, given the <strong>7 older versions (v00&ndash;v06)</strong> the reader already has: HCP2 priming writes <strong>3,644 B</strong> vs <strong>43,023 B</strong> for the same data unprimed. The current default (HCM3-primed) wrote <strong>3,646 B</strong> in the live demo, where the same newer-only tree as self-contained <code>tar.xz -9e</code> was <strong>65,216 B</strong>.</p>
+      <div class="table-wrap">
+        <table class="results">
+          <thead><tr><th>Accounting</th><th>Bytes</th><th>Reader requirement</th></tr></thead>
+          <tbody>
+            <tr><td>Conditional HCP2 archive</td><td><strong>3,644 B</strong></td><td>Older 7 versions already available</td></tr>
+            <tr><td>Unprimed archive, same newer 8 versions</td><td>43,023 B</td><td>No shared prime</td></tr>
+            <tr><td>Prime (older 7 versions)</td><td><strong>2,452,612 B</strong></td><td>Required separately for decoding; pinned by SHA-256</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre class="term"><code>halo pack ./newer-versions newer.halo --prime ./older-versions --codec cm-primed
+halo unpack newer.halo ./restored --prime ./older-versions</code></pre>
+      <p class="callout"><strong>Not a standalone 3,644-byte archive.</strong> If the reader lacks the prime, its bytes must be supplied too. This is conditional compression, useful for shared knowledge packs; prime replay adds compute cost and is opt-in. No newer-only xz comparison was recorded in this measurement.</p>
+      <p class="source">Sources: <code>benchmarks/autoresearch.md</code>, &ldquo;Knowledge packs&rdquo; and &ldquo;HCP2 primed snapshot&rdquo;; <code>README.md</code>, knowledge-pack usage. The example explicitly selects the measured HCM1 primed codec, not the new default. The later HCP2 measurement supersedes the earlier HCP1 3,648-byte result.</p>
+    </section>
+
+    <section class="section card" id="weissman" aria-labelledby="weissman-title">
+      <p class="eyebrow">A score, not a universal verdict</p>
+      <h2 id="weissman-title">Weissman: HCM3 vs gzip and xz, with the timings exposed.</h2>
+      <p>Remeasured on <strong>2026-10-21, committed HCM3 build <code>c26a9e5</code></strong>, median of three sequential compression runs per method. Weissman is a <strong>TV-born, unit-sensitive metric</strong>, not a standard compression leaderboard. These scores use <strong>milliseconds</strong>, not seconds, and <code>alpha = 1</code>. Concurrent development workloads affected wall times; do not read these as isolated-core throughput results.</p>
+      <div class="table-wrap">
+        <table class="results">
+          <thead><tr><th>Corpus</th><th>HALO bytes / median ms</th><th>gzip -n -9 bytes / median ms</th><th>W vs gzip</th><th>xz -9e -T1 bytes / median ms</th><th>W vs xz</th></tr></thead>
+          <tbody>
+            <tr><td>B3 repo history</td><td>41,851 / 91,000</td><td>1,091,405 / 440</td><td><strong>13.9013</strong></td><td>70,272 / 1,820</td><td><strong>1.1038</strong></td></tr>
+            <tr><td>B4 docs/JSON</td><td>7,299 / 64,230</td><td>319,337 / 60</td><td><strong>16.1813</strong></td><td>13,568 / 1,000</td><td><strong>1.1599</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><code>W = (r / r_std) &times; (ln T_std / ln T)</code>; <code>r = raw file bytes / complete compressed bytes</code>. HALO packs the original folder; gzip and xz compress the same deterministic GNU tar. Folder roundtrips passed recursive <code>diff -r</code>. HALO command: <code>halo_archive_cli pack DIR out.halo --no-index --no-context --parity off --solid --codec auto</code>. GNU <code>time</code> supplied wall time at centisecond resolution, converted to ms; queue wait for the per-process lock was excluded.</p>
+      <pre class="term"><code>tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
+    --mode=u+rwX,go+rX,go-w -C PARENT -cf corpus.tar FOLDER
+gzip -n -9 -c corpus.tar
+xz -9e -T1 -c corpus.tar</code></pre>
+      <p class="callout"><strong>Compare the same serialization.</strong> These fresh GNU-tar controls are 70,272 B / 13,568 B for xz. The official harness uses its separately pinned canonical tar controls, 70,240 B / 13,572 B, shown in the archive-size table. The difference is tar serialization, not a changed HALO result. Large W vs gzip does not mean HALO is faster: its median compression times are much longer.</p>
+      <p class="source">Source: <code>benchmarks/autoresearch.md</code>, HCM3 Weissman refresh; retained three-run timing vectors and exact archive measurements. GNU B3 tar SHA-256: <code>ea2d70d46644243e94d80457c8e89416936bd9fc2cc7989059f740a9f2a8e231</code>; B4: <code>e45cca7c250e5a3aaaac6e205ce7be3f5341aea810ab2ee4b5f4cf4e418f9f7c</code>. Later compatible speed optimizations do not retroactively change this committed-build measurement.</p>
+    </section>
+
+    <section class="section card" id="agents" aria-labelledby="agents-title">
+      <p class="eyebrow">Queryable, read-only agent memory</p>
+      <h2 id="agents-title">Agents read it without unzipping it.</h2>
+      <p>Instead of extracting a <code>tar.xz</code> tree to disk and adding agent tooling, run <code>halo mcp ARCHIVE</code>. MCP over stdio exposes <code>archive_info</code>, <code>list_files</code>, <code>read_file</code>, <code>search</code>, <code>grep</code>, and <code>verify</code>, plus <code>halo:///path</code> resources.</p>
+      <ul>
+        <li><strong>Search and grep:</strong> indexed search uses the in-archive index; grep and scan-search decode text. No extraction to disk does not mean no decompression.</li>
+        <li><strong>Citeable verified line ranges:</strong> reads are hash-checked and return <code>span_sha256</code> for the returned bytes plus <code>halo:///path#La-Lb</code> citations; resource reads can replay those ranges.</li>
+        <li><strong>Decode budgets:</strong> <code>HALO_MCP_MAX_DECODE_BYTES</code> caps decoded raw bytes for the session, including verify. A small file in a solid group can require decoding the whole group; over-budget reads are refused, not silently expanded.</li>
+      </ul>
+      <p class="source">Sources: <code>native/halo_mcp.cpp</code>; <code>README.md</code>, &ldquo;MCP&rdquo; capability documentation; <code>benchmarks/autoresearch.md</code>, &ldquo;MCP budgets and citations&rdquo;.</p>
+    </section>
+
+    <section class="section card" id="honest-losses" aria-labelledby="losses-title">
+      <p class="eyebrow">Honest losses</p>
+      <h2 id="losses-title">What these wins do not prove.</h2>
+      <ul>
+        <li>HALO is behind paq8f and phda9 on enwik8. Smaller than xz does not mean a compression record.</li>
+        <li>A prime the reader does not hold is a real storage and transfer cost, not free prior knowledge.</li>
+        <li>Speed is a tradeoff. Full enwik8 context mixing is archival compression, not interactive packing; measured timings are reported above.</li>
+        <li>Pinned B3/B4 corpora do not establish wins on arbitrary repositories, images, video, or already-compressed data.</li>
+        <li>HALO preserves file contents, not full POSIX filesystem metadata. Cross-hardware determinism is not yet established.</li>
+      </ul>
+      <p class="source">Sources: the scoped measurements above; <code>README.md</code>, capability matrix.</p>
+    </section>
+
+    <section class="section" aria-labelledby="hdet-title">
+      <p class="kicker">Separate historical neural evidence</p>
+      <h2 id="hdet-title">HDET1 Level 1 results</h2>
+      <p class="section__lede">The following historical tables describe the experimental pinned-model neural lane, not the current HCM3 default. The local x86_64 gcc matrix shows byte-identical HDET1 archives across the listed optimization levels. Cross-hardware Step 7 remains deferred for this historical lane.</p>
+      <p>The latest pinned <code>enwik8_100k</code> neural archive is <strong>16,143 B</strong> vs raw-file <code>xz -9e</code> <strong>33,016 B</strong> (2.045&times; smaller). The historical 467-byte G2 test below is a different input, not an enwik8 or general text result.</p>
+      <p class="source">Source: <code>benchmarks/autoresearch.md</code>, &ldquo;Pinned B10 neural headline&rdquo; and frozen schema-metadata measurements. The stored neural payload remains 15,323 B; complete-archive bytes are the comparison.</p>
+    </section>
+
+    <section class="card" id="conformance">
+      <div class="section-head">
+        <p class="eyebrow">Gate A</p>
+        <h2>Conformance matrix: all available gcc cells match</h2>
+        <p>Scope is explicit: x86_64 gcc only. Clang, aarch64, and other hardware are not counted.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="results">
+          <thead>
+            <tr>
+              <th>Compiler</th>
+              <th>Flags</th>
+              <th>G1 hash</th>
+              <th>G2 hash</th>
+              <th>G3 hash</th>
+              <th>Check</th>
+              <th>Gate</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>gcc</td>
+              <td><code>-O0</code></td>
+              <td class="hash">f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc</td>
+              <td class="hash">f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7</td>
+              <td class="hash">da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde</td>
+              <td>G1 expected=True; G2 golden=True; G3 roundtrip=True</td>
+              <td><span class="gate-pass">PASS</span></td>
+            </tr>
+            <tr>
+              <td>gcc</td>
+              <td><code>-O2</code></td>
+              <td class="hash">f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc</td>
+              <td class="hash">f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7</td>
+              <td class="hash">da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde</td>
+              <td>G1 expected=True; G2 golden=True; G3 roundtrip=True</td>
+              <td><span class="gate-pass">PASS</span></td>
+            </tr>
+            <tr>
+              <td>gcc</td>
+              <td><code>-O3 -ffast-math</code></td>
+              <td class="hash">f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc</td>
+              <td class="hash">f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7</td>
+              <td class="hash">da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde</td>
+              <td>G1 expected=True; G2 golden=True; G3 roundtrip=True</td>
+              <td><span class="gate-pass">PASS</span></td>
+            </tr>
+            <tr>
+              <td>gcc</td>
+              <td><code>-O0 -fsanitize=undefined</code></td>
+              <td class="hash">f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc</td>
+              <td class="hash">f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7</td>
+              <td class="hash">da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde</td>
+              <td>UBSan clean; hashes matched matrix</td>
+              <td><span class="gate-pass">PASS</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="callout"><strong>fast_math_invariance=true.</strong> <code>-O3 -ffast-math</code> emits the same G1/G2/G3 hashes as <code>-O0</code> and <code>-O2</code>; this is local gcc evidence, not a cross-hardware claim.</p>
+      <p class="source">Sources: <code>benchmarks/hdet1-verdict.md</code>, <code>benchmarks/hdet1-verdict.json</code>, <code>build/hdet1-matrix/matrix.json</code>.</p>
+    </section>
+
+    <section class="card" id="parity">
+      <div class="section-head">
+        <p class="eyebrow">Gate B</p>
+        <h2>Prediction and tokenizer parity</h2>
+      </div>
+      <div class="table-wrap">
+        <table class="results">
+          <thead>
+            <tr>
+              <th>Gate</th>
+              <th>Comparator</th>
+              <th>Result</th>
+              <th>Interpretation</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Gate B</td>
+              <td>llama.cpp-backed Q8_0 baseline</td>
+              <td><strong>184/192</strong> top-1 = <strong>95.833%</strong></td>
+              <td>Meets the &ge;95% target on 3 prompts × 64 steps.</td>
+              <td><span class="gate-pass">PASS</span></td>
+            </tr>
+            <tr>
+              <td>Attribution</td>
+              <td>exact fp32-over-Q8_0 reference</td>
+              <td><strong>192/192</strong> top-1</td>
+              <td>Remaining llama disagreements are attributed to llama-kernel vs exact-Q8_0 reference noise, not integer error.</td>
+              <td><span class="gate-pass">PASS</span></td>
+            </tr>
+            <tr>
+              <td>BPE</td>
+              <td>standalone GGUF BPE vs <code>llama_tokenize</code></td>
+              <td><strong>18/18</strong> texts</td>
+              <td>16 G1 prompts + G2 block + 100k of enwik8 matched token-identically.</td>
+              <td><span class="gate-pass">PASS</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="source">Sources: <code>benchmarks/hdet1-verdict.md</code>, <code>native/hdet1_tables/hdet1-dev-note.md</code>.</p>
+    </section>
+
+    <section class="card" id="compression">
+      <div class="section-head">
+        <p class="eyebrow">Gate C</p>
+        <h2>Compression is the anti-fake gate</h2>
+        <p>Deterministic output alone is not enough: wrong logits collapse compression. Gate C checks byte-exact roundtrip and size on the 4096 B G2 block.</p>
+      </div>
+      <div class="grid3">
+        <div class="stat"><strong>467 B</strong><span>HLN6 v2 / HDET1 Level 1</span></div>
+        <div class="stat"><strong>468 B</strong><span>Level 0 float baseline</span></div>
+        <div class="stat"><strong>1233 B</strong><span>broken 85.4% engine</span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="results">
+          <thead>
+            <tr>
+              <th>Engine</th>
+              <th>Input</th>
+              <th>Output</th>
+              <th>Ratio</th>
+              <th>Roundtrip</th>
+              <th>Blob / note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>HDET1 Level 1 HLN6 v2</td>
+              <td>4096 B G2 block</td>
+              <td><strong>467 B</strong></td>
+              <td><strong>11.40%</strong></td>
+              <td><span class="gate-pass">byte-exact</span></td>
+              <td class="hash">f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7</td>
+            </tr>
+            <tr>
+              <td>Level 0 float baseline</td>
+              <td>4096 B G2 block</td>
+              <td>468 B</td>
+              <td>11.43%</td>
+              <td><span class="gate-pass">byte-exact</span></td>
+              <td>HDET1 is -1 B (-0.21%) vs this baseline.</td>
+            </tr>
+            <tr>
+              <td>broken 85.4% engine</td>
+              <td>4096 B G2 block</td>
+              <td>1233 B</td>
+              <td>not a pass</td>
+              <td><span class="gate-fail">anti-fake</span></td>
+              <td>Demonstrates that determinism without parity is not enough.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="source">Sources: <code>benchmarks/hdet1-verdict.md</code>, <code>native/hdet1_tables/hdet1-dev-note.md</code>.</p>
+    </section>
+
+
+    <section class="card" id="costs">
+      <div class="section-head">
+        <p class="eyebrow">Costs and non-claims</p>
+        <h2>What the historical HDET1 result costs</h2>
+      </div>
+      <div class="table-wrap">
+        <table class="results">
+          <thead>
+            <tr>
+              <th>Cost / limitation</th>
+              <th>Value</th>
+              <th>Scope</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Throughput</td>
+              <td><strong>56.2 enc / 49.1 dec tok/s</strong></td>
+              <td>AVX-512 VNNI + persistent thread pool, 4 threads; bit-identical to the golden matrix</td>
+              <td><span class="gate-pass">reported</span></td>
+            </tr>
+            <tr>
+              <td>KV cache</td>
+              <td><strong>~189 MB</strong> at ctx 4096</td>
+              <td>int32 KV accepted after int16 Q5.10 compromise scored 182/192 and was rejected</td>
+              <td><span class="gate-pass">accepted cost</span></td>
+            </tr>
+            <tr>
+              <td>Verified platform</td>
+              <td>x86_64 gcc available cells only</td>
+              <td>clang and aarch64 unavailable locally; not silently counted</td>
+              <td><span class="gate-fail">limited scope</span></td>
+            </tr>
+            <tr>
+              <td>Step 7</td>
+              <td>deferred to community reproduction</td>
+              <td>ARM, clang, and 32-bit proof remain open</td>
+              <td><span class="gate-fail">deferred</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="termwin">
+        <div class="termbar"><span class="term-dot r"></span><span class="term-dot y"></span><span class="term-dot g"></span><span class="term-title">model pin</span></div>
+<pre class="termbody">Model pin: 5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83
+Rule: no pin, no claim</pre>
+      </div>
+      <p class="source">Sources: <code>benchmarks/hdet1-verdict.md</code>, <code>native/hdet1_tables/hdet1-dev-note.md</code>. These are HDET1-specific evidence and limits, not the HCM1 benchmark measurements above.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Model pin <code>5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83</code></span>
+    <span>no pin, no claim</span>
+  </footer>
+</body>
+</html>

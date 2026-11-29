@@ -1,0 +1,31 @@
+{
+  "date": "2026-07-06",
+  "native_codec_subprocesses": false,
+  "path": "native C++ build/halo_weight",
+  "python_used_for_pack_verify_unpack": false,
+  "results": [
+    {
+      "archive_bytes": 252008,
+      "codec": "safetensors-weight",
+      "exact_cmp": true,
+      "file": "whisper-tiny-lora-1110-adapter_model.safetensors",
+      "raw_bytes": 301496,
+      "ratio_vs_raw": 1.196369,
+      "sha256": "a9914f62f74199ee19948e5db0ba9a6eb077726d4c02cceeba64c4056c63130e",
+      "verify": true
+    },
+    {
+      "archive_bytes": 99547743,
+      "codec": "gguf-weight",
+      "exact_cmp": true,
+      "file": "SmolLM2-135M-Instruct-Q4_K_M.gguf",
+      "raw_bytes": 105454432,
+      "ratio_vs_raw": 1.059334,
+      "sha256": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+      "verify": true
+    }
+  ],
+  "temp_payload_files": false,
+  "verdict": "Native C++ weight .halo pack/verify/unpack works for GGUF and safetensors without Python, codec subprocesses, temp payload files, or full archive-wrapper buffers; streaming codec frame construction remains the next performance gate.",
+  "wrapper_streaming": true
+}

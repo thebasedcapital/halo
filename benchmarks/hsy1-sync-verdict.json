@@ -1,0 +1,82 @@
+{
+  "benchmark": "HSY1 B3 cross-archive sync",
+  "date": "2026-07-08",
+  "implementation": {
+    "cli": "halo_sync_cli",
+    "cli_shape": [
+      "halo_sync_cli estimate OLD.halo OLD.hsy1sum",
+      "halo_sync_cli diff NEW.halo OLD.hsy1sum PATCH.hsy1 [--force-cells N]",
+      "halo_sync_cli apply OLD.halo PATCH.hsy1 OUT.halo"
+    ],
+    "archive_cli_hook": "none; separate halo_sync_cli binary to avoid halo_archive_cli.cpp contention",
+    "round_structure": "two-phase file exchange: A writes summary; B writes patch with HSY1 IBLT/summary and missing chunk payload extents; A applies patch locally",
+    "iblt": {
+      "count_type": "i64",
+      "key_sum_bytes": 32,
+      "key_check_bytes": 8,
+      "hash_functions": 3,
+      "cell_rule": "ceil(1.5 * d_hat) + 8"
+    },
+    "patch_blob": "HSY1PAT1 + u64 compressed-json-metadata length + compressed JSON + raw payload extents",
+    "summary_blob": "HSY1SUM1 + u64 compressed-json-metadata length + compressed JSON"
+  },
+  "corpus": {
+    "path": "build/corpora-pin/b3_halo_versions_small-run1/halo-versions-small",
+    "sha256": "b6dcd4572149e138cca6cdbdbd1b176555c59fcc512d3e4ee14cd7ad59702467",
+    "old_versions": "v00..v13 (14 dirs)",
+    "new_versions": "v00..v14 (15 dirs)",
+    "old_files": 672,
+    "new_files": 720
+  },
+  "commands": {
+    "pack_old": "build/cmake-native/halo_archive_cli pack build/hsy1-sync-bench/old-tree build/hsy1-sync-bench/old.halo --no-solid --no-index",
+    "pack_new": "build/cmake-native/halo_archive_cli pack build/hsy1-sync-bench/new-tree build/hsy1-sync-bench/new.halo --no-solid --no-index",
+    "estimate": "build/cmake-native/halo_sync_cli estimate build/hsy1-sync-bench/old.halo build/hsy1-sync-bench/old.hsy1sum",
+    "diff": "build/cmake-native/halo_sync_cli diff build/hsy1-sync-bench/new.halo build/hsy1-sync-bench/old.hsy1sum build/hsy1-sync-bench/new.hsy1pat",
+    "apply": "build/cmake-native/halo_sync_cli apply build/hsy1-sync-bench/old.halo build/hsy1-sync-bench/new.hsy1pat build/hsy1-sync-bench/reconstructed.halo",
+    "fallback_diff": "build/cmake-native/halo_sync_cli diff build/hsy1-sync-bench/new.halo build/hsy1-sync-bench/old.hsy1sum build/hsy1-sync-bench/fallback.hsy1pat --force-cells 3",
+    "fallback_apply": "build/cmake-native/halo_sync_cli apply build/hsy1-sync-bench/old.halo build/hsy1-sync-bench/fallback.hsy1pat build/hsy1-sync-bench/fallback-reconstructed.halo",
+    "verify": "build/cmake-native/halo_archive_cli verify build/hsy1-sync-bench/reconstructed.halo",
+    "tree_compare": "sha256 tree digest over unpacked build/hsy1-sync-bench/new-tree vs build/hsy1-sync-bench/reconstructed-tree",
+    "rsync_actual": "rsync -az --stats --delete build/hsy1-sync-bench/new-tree/ build/hsy1-sync-bench/rsync-target/",
+    "rsync_dry_equivalent": "rsync -az --stats --dry-run --delete build/hsy1-sync-bench/new-tree/ build/hsy1-sync-bench/old-tree/"
+  },
+  "measurements": {
+    "old_halo_bytes": 1370222,
+    "new_halo_bytes": 1467689,
+    "summary_bytes": 28258,
+    "patch_bytes": 227036,
+    "sync_total_bytes": 255294,
+    "sync_vs_whole_ratio": 0.17394284483974465,
+    "sync_vs_whole_percent": 17.394284483974465,
+    "target_under_25_percent": true,
+    "iblt_cell_count": 80,
+    "iblt_bytes": 3840,
+    "iblt_peeled": true,
+    "diff_positive_chunks": 48,
+    "diff_negative_chunks": 0,
+    "diff_crc32": 207527414,
+    "fallback_patch_bytes": 227045,
+    "fallback_total_bytes": 255303,
+    "fallback_forced_cell_count": 3,
+    "fallback_used": "full-sorted-list",
+    "fallback_verify_ok": true,
+    "rsync_dry_total_bytes_sent": 30432,
+    "rsync_dry_total_bytes_received": 184,
+    "rsync_actual_total_bytes_sent": 108164,
+    "rsync_actual_total_bytes_received": 956,
+    "rsync_actual_wire_bytes": 109120
+  },
+  "verification": {
+    "halo_verify_ok": true,
+    "halo_verify_files": 720,
+    "halo_verify_chunks": 720,
+    "tree_compare_ok": true,
+    "tree_sha256": "17ed5189b64755d89c3eb9d9a620f2e748300d2c552ef1cf3eb7e63a2dce528a",
+    "tree_files": 720,
+    "tree_bytes": 5224797,
+    "reconstructed_halo_bytes": 1467689,
+    "fallback_reconstructed_halo_bytes": 1467689
+  },
+  "verdict": "PASS: sync_total_bytes is 17.39% of whole new archive transfer and byte-exact tree compare passed."
+}

@@ -1,0 +1,31 @@
+{
+  "purpose": "Pre-cutover XZ and HALO archive compatibility fixtures. Compressed bytes are golden inputs; new encoders need not reproduce compressed bytes, but decoding and file reconstruction must be exact.",
+  "source_sha256": "e1e28855434b41e67eceb5a8a128f34aea4d25e62505c42b3546e20a8a337dea",
+  "generator": "XZ Utils/liblzma 5.8.3; legacy-xz.halo and legacy-png.halo use pre-cutover build/autoresearch-native/halo_archive_cli; legacy CSV/JSONL fixtures use pre-swarm /tmp/halo-final/halo_archive_cli",
+  "generation": {
+    "preset0.xz": "xz --threads=1 -0 -c source.bin",
+    "preset6.xz": "xz --threads=1 -6 -c source.bin",
+    "preset9e.xz": "xz --threads=1 -9e -c source.bin",
+    "lc4-pb0.xz": "xz --threads=1 --lzma2=preset=9e,lc=4,lp=0,pb=0 -c source.bin",
+    "multiblock.xz": "xz --threads=1 -6 --block-size=1024 -c source.bin",
+    "threaded.xz": "xz --threads=2 -6 --block-size=1024 -c source.bin",
+    "crc32.xz": "xz --threads=1 -6 --check=crc32 -c source.bin",
+    "sha256.xz": "xz --threads=1 -6 --check=sha256 -c source.bin",
+    "none.xz": "xz --threads=1 -6 --check=none -c source.bin",
+    "png-lc0.xz": "xz --threads=1 --lzma2=preset=9e,lc=0,lp=0,pb=0 -c source.bin",
+    "delta.xz": "xz --delta=dist=4 --lzma2=preset=6 -c source.bin",
+    "lc0-lp2-pb4.xz": "xz --lzma2=preset=6,lc=0,lp=2,pb=4 -c source.bin",
+    "legacy-xz.halo": "halo_archive_cli pack source-directory legacy-xz.halo --codec xz --no-index --no-context --no-solid",
+    "legacy-png.halo": "halo_archive_cli pack benchmarks/corpora/images legacy-png.halo --codec auto --no-index --no-context --no-solid",
+    "legacy-jsonl.halo": "halo_archive_cli pack 180-row-jsonl-source legacy-jsonl.halo --codec jsonl-column-xz --no-index --no-context --no-solid",
+    "legacy-csv.halo": "halo_archive_cli pack 180-row-csv-source legacy-csv.halo --codec csv-column-xz --no-index --no-context --no-solid",
+    "legacy-b3.halo": "Preserved pre-cutover build/autoresearch-runs/20261020T163247.901495Z-xc6zs89c/b3.halo; sha256 33610b9cc06b291b5e75941c1afe6a27a7f1c50a5bd38f12c9500ce52ed5f829; contains an old 1148-byte halo-solid-files-v2-xz section whose original frame is 27422 bytes."
+  },
+  "payloads": "payloads/*.xz are complete streams extracted from the golden HALO archives; adjacent .raw files were decoded by the old liblzma implementation (Python tooling).",
+  "implementation": {
+    "format": "XZ streams (including concatenation and padding), LZMA2, delta prefilter; CRC32, CRC64, SHA-256 checks",
+    "decoder_limits": "Caller-controlled cumulative output bytes, dictionary bytes, and block count; all headers, range-coded chunks, indexes, padding, checks, and footers validated",
+    "encoder": "Hash-chain match finder and bounded dynamic-programming parsing using LZMA probability prices and repeat-distance state; CRC64 XZ output; standard uncompressed chunks for incompressible input",
+    "bcj": "Not emitted by the old HALO xz/liblzma call sites. Existing archive payload inventory found only LZMA2 filters. BCJ filters are rejected rather than silently misdecoded."
+  }
+}

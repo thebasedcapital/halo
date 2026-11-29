@@ -1,0 +1,21 @@
+{
+  "title": "HALO: an AI-native archive format (with the HDET1 deterministic neural coding profile)",
+  "description": "HALO is an AI-native archive format built on the premise that the packed object should stay live: one sectioned container routes each data class to a typed codec lane that must reproduce input bytes exactly, and carries in-archive full-text/semantic indexes, per-lane SHA-256/Merkle receipts, Ed25519 signatures, optional AES-256-GCM encryption, and recovery parity as first-class sections. On pinned corpora HALO packs smaller than tar.xz -9e (B4 docs 12,736 B vs 13,572 B; B3 720-file tree 66,616 B vs 70,240 B) and answers full-text queries reading under 1% of the archive. Its neural text lane is driven by HDET1, a zero-floating-point, integer-only transformer whose archives decode byte-identically across gcc -O0/-O2/-O3 -ffast-math and UBSan builds on x86_64; a real llm-ac-det archive of enwik8_100k is 2.0055x smaller than xz -9e, byte-exact. Model pin: SmolLM2-135M-Instruct Q8_0 GGUF, sha256 5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83. Golden hashes: G1 f37a840c81edc484616f3b35246812c08384716549c6845db2ec2ab0dd5614dc, G2 f44ed2c5548330274b0fc8aecf35bf90c4490bf5e733b6d629eed1dcc55a83f7, G3 da957baa88b6ab5efea4f8740342c99470557a1ce261103b7f85655cb94aefde. Claims are bounded to the pinned corpora, the pinned 135M model, and x86_64 gcc; cross-hardware determinism is reproducible but not yet independently proven.",
+  "creators": [
+    { "name": "Bhavesh B" }
+  ],
+  "license": "MIT",
+  "upload_type": "software",
+  "keywords": [
+    "archive formats",
+    "lossless compression",
+    "neural compression",
+    "arithmetic coding",
+    "large language models",
+    "deterministic inference",
+    "fixed-point arithmetic",
+    "queryable storage",
+    "reproducibility",
+    "agentic AI"
+  ]
+}

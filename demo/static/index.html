@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HALO demo — compare archive sizes</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080b12;
+      --panel: rgba(17, 24, 39, .82);
+      --panel2: rgba(19, 29, 48, .94);
+      --line: rgba(148, 163, 184, .22);
+      --muted: #9aa8bd;
+      --text: #eef5ff;
+      --blue: #74d4ff;
+      --cyan: #2dd4bf;
+      --green: #8bffbd;
+      --amber: #ffd166;
+      --danger: #ff7b7b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      font-family: var(--sans);
+      background:
+        radial-gradient(900px 480px at 14% -8%, rgba(45, 212, 191, .22), transparent 65%),
+        radial-gradient(900px 520px at 92% 6%, rgba(116, 212, 255, .18), transparent 64%),
+        linear-gradient(180deg, #080b12, #060911 64%, #080b12);
+      line-height: 1.5;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+      background-size: 46px 46px;
+      mask-image: linear-gradient(to bottom, black, transparent 82%);
+    }
+
+    .nav, main { width: min(1120px, calc(100% - 32px)); margin: 0 auto; position: relative; z-index: 1; }
+    .nav { display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 18px 0 0; }
+    .brand { color: #fff; text-decoration: none; font: 900 .88rem/1 var(--mono); letter-spacing: .08em; }
+    .links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+    .links a { color: var(--muted); text-decoration: none; border: 1px solid transparent; border-radius: 999px; padding: 8px 10px; font-weight: 760; font-size: .82rem; }
+    .links a:hover, .links a[aria-current="page"] { color: var(--text); background: rgba(116, 212, 255, .08); border-color: rgba(116, 212, 255, .30); }
+
+    main { padding: clamp(34px, 7vw, 84px) 0 56px; }
+    .hero { max-width: 900px; margin-bottom: 28px; }
+    .kicker { margin: 0 0 14px; color: var(--green); font: 800 .78rem/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 16px; font-size: clamp(3.1rem, 8.5vw, 7.4rem); line-height: .89; letter-spacing: -.08em; }
+    .grad { background: linear-gradient(96deg, #fff, var(--blue) 36%, var(--green)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .lede { max-width: 720px; margin: 0; color: #d6e3f5; font-size: clamp(1.05rem, 1.8vw, 1.28rem); }
+
+    .app { display: grid; grid-template-columns: minmax(310px, .9fr) minmax(0, 1.1fr); gap: 18px; align-items: stretch; }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: linear-gradient(145deg, var(--panel2), var(--panel));
+      box-shadow: 0 24px 80px rgba(0,0,0,.42);
+      backdrop-filter: blur(18px);
+      overflow: hidden;
+    }
+    .card__head { padding: 24px 24px 0; }
+    .card__head h2 { margin-bottom: 6px; font-size: clamp(1.4rem, 2.5vw, 2rem); line-height: 1.05; letter-spacing: -.04em; }
+    .muted { color: var(--muted); }
+
+    .drop {
+      margin: 22px;
+      min-height: 310px;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      border: 1.5px dashed rgba(116, 212, 255, .42);
+      border-radius: 20px;
+      background: radial-gradient(circle at 50% 0%, rgba(116,212,255,.14), transparent 56%), rgba(2,6,23,.42);
+      transition: transform .16s ease, border-color .16s ease, background .16s ease;
+    }
+    .drop.dragging { transform: translateY(-2px); border-color: var(--green); background: rgba(157,255,143,.08); }
+    .drop h3 { margin-bottom: 8px; font-size: 1.6rem; letter-spacing: -.04em; }
+    .upload-mark { width: 78px; height: 78px; margin: 0 auto 18px; display: grid; place-items: center; color: var(--blue); border: 1px solid rgba(116,212,255,.34); border-radius: 26px; background: rgba(116,212,255,.08); font: 900 2.3rem/1 var(--mono); }
+    input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 20px; }
+    .button { appearance: none; border: 0; border-radius: 999px; padding: 12px 18px; cursor: pointer; color: #06111e; background: linear-gradient(95deg, var(--blue), var(--green)); font: 900 .92rem/1 var(--sans); box-shadow: 0 14px 34px rgba(45,212,191,.18); }
+    .button.secondary { border: 1px solid rgba(148,163,184,.26); color: var(--text); background: rgba(15,23,42,.82); box-shadow: none; }
+    .button:disabled { opacity: .48; cursor: not-allowed; }
+    .button:not(:disabled):hover { filter: brightness(1.04); transform: translateY(-1px); }
+
+    .selected { margin: 0 22px 22px; padding: 0; list-style: none; display: grid; gap: 8px; }
+    .selected li, .files li { display: flex; justify-content: space-between; gap: 16px; border: 1px solid rgba(148,163,184,.14); border-radius: 12px; padding: 9px 11px; background: rgba(2,6,23,.42); color: #dbe8fa; font-size: .88rem; }
+    .selected span, .files span { min-width: 0; overflow-wrap: anywhere; }
+    code { color: var(--green); font-family: var(--mono); }
+
+    .results { padding: 24px; min-height: 100%; }
+    .empty { min-height: 430px; display: grid; place-items: center; text-align: center; color: var(--muted); }
+    .empty strong { display: block; color: #fff; font-size: 1.35rem; margin-bottom: 8px; letter-spacing: -.03em; }
+    .top { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 20px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    .badge { display: inline-flex; border: 1px solid rgba(148,163,184,.22); border-radius: 999px; padding: 7px 10px; background: rgba(15,23,42,.72); color: #dbe8fa; font: 800 .78rem/1 var(--mono); }
+    .badge.good { border-color: rgba(157,255,143,.45); color: var(--green); background: rgba(157,255,143,.10); }
+
+    .bars { display: grid; gap: 13px; }
+    .row { display: grid; grid-template-columns: 58px minmax(0,1fr) 116px; gap: 12px; align-items: center; }
+    .label { color: #cbd7ea; font: 900 .82rem/1 var(--mono); text-transform: uppercase; }
+    .track { overflow: hidden; height: 32px; border: 1px solid rgba(148,163,184,.18); border-radius: 999px; background: rgba(2,6,23,.62); }
+    .bar { height: 100%; min-width: 3px; border-radius: inherit; background: linear-gradient(90deg, rgba(116,212,255,.8), rgba(45,212,191,.95)); transition: width .42s ease; }
+    .bar.raw { background: linear-gradient(90deg, #7c8da8, #a9b8ce); }
+    .bar.zip { background: linear-gradient(90deg, #75b7ff, #74d4ff); }
+    .bar.xz { background: linear-gradient(90deg, #ffb86b, #ffd166); }
+    .bar.halo { background: linear-gradient(90deg, #3ee6a7, #9dff8f); }
+    .row.winner .track { border-color: rgba(157,255,143,.85); box-shadow: 0 0 0 3px rgba(157,255,143,.10), 0 0 34px rgba(157,255,143,.16); }
+    .value { color: #e8f1ff; font: 760 .8rem/1.25 var(--mono); text-align: right; }
+    .value small { display: block; margin-top: 3px; color: var(--muted); }
+
+    .verdict { margin: 20px 0 0; border-left: 3px solid var(--green); border-radius: 14px; padding: 14px 16px; background: rgba(157,255,143,.08); color: #ecfff0; font-weight: 760; }
+    .verdict.neutral { border-left-color: var(--amber); background: rgba(255,209,102,.08); color: #fff6da; }
+    .error { border: 1px solid rgba(255,123,123,.36); border-radius: 16px; padding: 14px 16px; background: rgba(255,123,123,.10); color: #ffd1d1; font-weight: 740; }
+    .files { margin: 18px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; max-height: 220px; overflow: auto; }
+
+    .notes { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; margin-top: 18px; }
+    .note { border: 1px solid rgba(148,163,184,.16); border-radius: 16px; padding: 14px; background: rgba(3,7,18,.46); color: var(--muted); font-size: .92rem; }
+    .note b { display: block; color: #fff; margin-bottom: 4px; }
+    .usecases { margin-top: 18px; padding: 22px; }
+    .usecases h2 { margin-bottom: 8px; font-size: clamp(1.35rem, 2.4vw, 1.9rem); letter-spacing: -.04em; }
+    .usecases__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px,1fr)); gap: 10px; margin-top: 16px; }
+    .usecase { border: 1px solid rgba(148,163,184,.16); border-radius: 16px; padding: 15px; background: rgba(3,7,18,.42); }
+    .usecase b { display: block; color: #fff; margin-bottom: 5px; }
+    .usecase span { color: var(--muted); font-size: .9rem; }
+    .usecase.good { border-color: rgba(157,255,143,.32); background: rgba(157,255,143,.07); }
+    .usecase.bad { border-color: rgba(255,209,102,.28); background: rgba(255,209,102,.06); }
+    .footer { margin-top: 28px; color: var(--muted); font-size: .88rem; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .footer a { color: var(--muted); }
+
+    @media (max-width: 900px) {
+      .app, .notes, .usecases__grid { grid-template-columns: 1fr; }
+      .empty { min-height: 260px; }
+      .nav { align-items: flex-start; flex-direction: column; }
+      .links { justify-content: flex-start; }
+    }
+    @media (max-width: 560px) {
+      .nav, main { width: min(100% - 22px, 1120px); }
+      h1 { font-size: clamp(2.7rem, 15vw, 4.4rem); }
+      .drop, .selected { margin-left: 16px; margin-right: 16px; }
+      .drop { padding: 20px; min-height: 270px; }
+      .results, .card__head { padding: 20px; }
+      .button { width: 100%; }
+      .row { grid-template-columns: 48px minmax(0,1fr); }
+      .value { grid-column: 2; text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="nav" aria-label="Primary">
+    <a class="brand" href="/site/index.html">HALO</a>
+    <div class="links">
+      <a href="/site/index.html">Home</a>
+      <a href="/site/how-it-works.html">How it works</a>
+      <a href="/site/results.html">Results</a>
+      <a href="/site/reproduce.html">Reproduce</a>
+      <a href="/" aria-current="page">Demo</a>
+    </div>
+  </nav>
+
+  <main>
+    <section class="hero" aria-labelledby="title">
+      <p class="kicker">Live demo</p>
+      <h1 id="title"><span class="grad">Drop files.</span><br>See the receipts.</h1>
+      <p class="lede">Same input, four containers: raw bytes, zip, xz, and <code>.halo</code>. The smallest bar wins. HALO only gets the trust badge when the backend verifies byte-exact unpack.</p>
+    </section>
+
+    <section class="app" aria-label="Compression comparison app">
+      <form id="upload-form" class="card" aria-label="Upload files">
+        <div class="card__head">
+          <h2>Choose files</h2>
+          <p class="muted">Use real project folders, docs, source trees, or images. Tiny single files usually make container overhead visible.</p>
+        </div>
+        <div id="dropzone" class="drop">
+          <div>
+            <div class="upload-mark" aria-hidden="true">+</div>
+            <h3>Drag files here</h3>
+            <p class="muted">Multiple files are better than one. Server cap: 50 MB total.</p>
+            <div class="actions">
+              <label class="button secondary" for="file-input">Choose files</label>
+              <label class="button secondary" for="folder-input">Choose folder</label>
+              <button id="submit-button" class="button" type="submit" disabled>Run comparison</button>
+            </div>
+          </div>
+        </div>
+        <input id="file-input" name="files" type="file" multiple>
+        <input id="folder-input" name="folder" type="file" webkitdirectory multiple>
+        <ul id="selected-files" class="selected" aria-live="polite"></ul>
+      </form>
+
+      <section id="results" class="card results" aria-live="polite" aria-busy="false">
+        <div class="empty">
+          <div>
+            <strong>Waiting for files.</strong>
+            <p>Results appear here: sizes, compression ratios, winner, and whether <code>.halo</code> unpack verified.</p>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section class="notes" aria-label="Demo rules">
+      <div class="note"><b>No synthetic wins</b>Every result comes from the upload you chose.</div>
+      <div class="note"><b>Byte-exact or it fails</b>The HALO badge requires pack plus verify on the backend.</div>
+      <div class="note"><b>Honest losses</b>If zip or xz wins, the page says so. That is the point.</div>
+    </section>
+
+    <section class="card usecases" aria-labelledby="usecases-title">
+      <p class="kicker">What to try</p>
+      <h2 id="usecases-title">HALO's flagship inputs are files with structure.</h2>
+      <p class="muted">Best cases are not single PNGs. Use the demo on content where repeated text, source layout, receipts, and indexes matter.</p>
+      <div class="usecases__grid">
+        <div class="usecase good"><b>Source trees</b><span>C/C++, Python, Markdown, LaTeX, configs, vendored docs.</span></div>
+        <div class="usecase good"><b>Logs and records</b><span>JSONL, CSV, transcripts, receipts, reports, export folders.</span></div>
+        <div class="usecase good"><b>Versioned folders</b><span>Repeated releases, snapshots, docs revisions, benchmark runs.</span></div>
+        <div class="usecase good"><b>ML weights</b><span>GGUF and safetensors files use native weight codecs when supported.</span></div>
+        <div class="usecase bad"><b>Poor fits</b><span>One tiny file, PNG/JPEG/WebP, MP4, ZIP/RAR/7z, encrypted blobs.</span></div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>HALO public alpha. Content bundle, not a tar replacement.</span>
+      <span><a href="/paper/halo-paper.pdf">Paper</a> · <a href="/site/results.html">Evidence</a></span>
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const form = document.getElementById('upload-form');
+      const dropzone = document.getElementById('dropzone');
+      const input = document.getElementById('file-input');
+      const folderInput = document.getElementById('folder-input');
+      const submitButton = document.getElementById('submit-button');
+      const selectedList = document.getElementById('selected-files');
+      const results = document.getElementById('results');
+      let selectedFiles = [];
+      const kinds = ['raw', 'zip', 'xz', 'halo'];
+
+      function formatBytes(bytes) {
+        const value = Number(bytes) || 0;
+        if (value < 1024) return `${value.toLocaleString()} B`;
+        const units = ['KB', 'MB', 'GB'];
+        let size = value / 1024;
+        let unit = 0;
+        while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit += 1; }
+        return `${size.toLocaleString(undefined, { maximumFractionDigits: size >= 100 ? 0 : 1 })} ${units[unit]}`;
+      }
+
+      function ratio(raw, size) {
+        if (!size) return '—';
+        return `${(raw / size).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
+      }
+
+      function escapeHtml(value) {
+        return String(value)
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#39;');
+      }
+
+      function setBusy(isBusy) {
+        results.setAttribute('aria-busy', String(isBusy));
+        submitButton.disabled = isBusy || selectedFiles.length === 0;
+        submitButton.textContent = isBusy ? 'Running…' : 'Run comparison';
+      }
+
+      function totalBytes(files) {
+        return files.reduce((sum, file) => sum + file.size, 0);
+      }
+
+      function updateSelectedFiles(files) {
+        selectedFiles = Array.from(files || []);
+        submitButton.disabled = selectedFiles.length === 0;
+        if (selectedFiles.length === 0) {
+          selectedList.innerHTML = '';
+          return;
+        }
+        const shown = selectedFiles.slice(0, 5).map(file => `
+          <li><span>${escapeHtml(file.webkitRelativePath || file.name)}</span><code>${formatBytes(file.size)}</code></li>
+        `).join('');
+        const extra = selectedFiles.length > 5 ? `<li><span>${selectedFiles.length - 5} more</span><code>${formatBytes(totalBytes(selectedFiles))} total</code></li>` : '';
+        selectedList.innerHTML = shown + extra;
+      }
+
+      function mostlyImageCodecs(files) {
+        const imageCodecExts = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'heic', 'heif']);
+        return files.length > 0 && files.every(file => imageCodecExts.has(String(file.name || '').split('.').pop().toLowerCase()));
+      }
+
+      function renderError(message) {
+        results.innerHTML = `<div class="error" role="alert">${escapeHtml(message || 'Something went wrong.')}</div>`;
+      }
+
+      function renderResults(data) {
+        const sizes = data?.sizes || {};
+        const rawSize = Number(sizes.raw || data?.raw || 0);
+        const files = Array.isArray(data?.files) ? data.files : [];
+        const maxSize = Math.max(...kinds.map(kind => Number(sizes[kind]) || 0), 1);
+        const winner = data?.winner || '—';
+        const haloExact = Boolean(data?.halo_byte_exact);
+        const haloSize = Number(sizes.halo) || 0;
+        const winnerSize = Number(sizes[winner]) || 0;
+        const xzSize = Number(sizes.xz) || 0;
+
+        const rows = kinds.map(kind => {
+          const size = Number(sizes[kind]) || 0;
+          const width = Math.max(2, (size / maxSize) * 100);
+          return `<div class="row ${kind === winner ? 'winner' : ''}">
+            <div class="label">${kind}</div>
+            <div class="track"><div class="bar ${kind}" style="width: ${width.toFixed(2)}%"></div></div>
+            <div class="value">${formatBytes(size)}<small>${ratio(rawSize, size)}</small></div>
+          </div>`;
+        }).join('');
+
+        let verdict;
+        let verdictClass = 'verdict';
+        if (data?.halo_is_smallest) {
+          const pct = xzSize > 0 ? ((xzSize - haloSize) / xzSize) * 100 : 0;
+          verdict = `.halo won this upload: ${pct.toLocaleString(undefined, { maximumFractionDigits: 1 })}% smaller than xz, with byte-exact verify.`;
+        } else {
+          if (mostlyImageCodecs(files)) {
+            verdict = `${escapeHtml(winner)} won this upload. This looks like image-codec data, so the benchmark is mostly container overhead, not HALO's cross-file/text compression lane. PDFs are different: many PDFs still contain compressible streams.`;
+          } else {
+            verdict = `${escapeHtml(winner)} won this upload. .halo was ${formatBytes(Math.max(0, haloSize - winnerSize))} larger. Try source, logs, docs, or a multi-file tree if you want to test cross-file structure.`;
+          }
+        }
+
+        const fileRows = files.slice(0, 24).map(file => `<li><span>${escapeHtml(file.name)}</span><code>${formatBytes(file.size)}</code></li>`).join('');
+        const more = files.length > 24 ? `<li><span>${files.length - 24} more files</span><code>${formatBytes(rawSize)} raw</code></li>` : '';
+
+        results.innerHTML = `
+          <div class="top">
+            <div>
+              <h2>${Number(data?.file_count || files.length || 0).toLocaleString()} file${Number(data?.file_count || files.length || 0) === 1 ? '' : 's'} compared</h2>
+              <p class="muted">Raw / zip / xz / .halo from the same upload.</p>
+            </div>
+            <div class="badges">
+              ${haloExact ? '<span class="badge good">HALO verified</span>' : '<span class="badge">HALO estimate</span>'}
+              <span class="badge">winner: ${escapeHtml(winner)}</span>
+            </div>
+          </div>
+          <div class="bars" aria-label="Compression sizes">${rows}</div>
+          <div class="${verdictClass}">${verdict}</div>
+          ${fileRows ? `<ul class="files">${fileRows}${more}</ul>` : ''}
+        `;
+      }
+
+      async function parseError(response) {
+        try {
+          const body = await response.json();
+          return body?.error || `${response.status} ${response.statusText}`;
+        } catch (_) {
+          return `${response.status} ${response.statusText}`;
+        }
+      }
+
+      input.addEventListener('change', () => updateSelectedFiles(input.files));
+      folderInput.addEventListener('change', () => updateSelectedFiles(folderInput.files));
+      ['dragenter', 'dragover'].forEach(name => {
+        dropzone.addEventListener(name, event => {
+          event.preventDefault();
+          dropzone.classList.add('dragging');
+        });
+      });
+      ['dragleave', 'drop'].forEach(name => {
+        dropzone.addEventListener(name, event => {
+          event.preventDefault();
+          dropzone.classList.remove('dragging');
+        });
+      });
+      dropzone.addEventListener('drop', event => updateSelectedFiles(event.dataTransfer.files));
+
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (selectedFiles.length === 0) return renderError('Choose one or more files first.');
+        const body = new FormData();
+        selectedFiles.forEach(file => body.append('files', file, file.webkitRelativePath || file.name));
+        setBusy(true);
+        try {
+          const response = await fetch('/api/compare', { method: 'POST', body });
+          if (!response.ok) return renderError(await parseError(response));
+          renderResults(await response.json());
+        } catch (error) {
+          renderError(error?.message || 'Could not reach /api/compare.');
+        } finally {
+          setBusy(false);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

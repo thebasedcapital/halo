@@ -1,0 +1,118 @@
+{
+  "date": "2026-07-08",
+  "tool": "build/cmake-native/halo_llama_roundtrip bench-hrr",
+  "design": "benchmarks/hrr-routed-codec-design.md",
+  "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+  "device": "CUDA via -ngl 99 (run completed; llama.cpp logs not captured in JSON)",
+  "corpora": [
+    {
+      "name": "enwik8_100k",
+      "date": "2026-07-08",
+      "tool": "halo_llama_roundtrip bench-hrr",
+      "input": "benchmarks/enwik8_100k",
+      "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+      "raw_bytes": 100000,
+      "chunk_count": 13,
+      "chunk_bytes": 8192,
+      "ctx": 1025,
+      "block": 1024,
+      "batch_width": 8,
+      "route_tau": 0.55,
+      "donor_hit_rate": 0.615384615,
+      "mean_donor_similarity": 0.6484375,
+      "prefix_baseline_enwik8_100k_bytes": 11506,
+      "reset_batch8_baseline_enwik8_100k_bytes": 12112,
+      "results": [
+        {
+          "mode": "HLN4 routed",
+          "bytes": 12640,
+          "enc_seconds": 177.111137,
+          "dec_seconds": 176.516331,
+          "byte_exact": true
+        },
+        {
+          "mode": "HLN1 reset/batch",
+          "bytes": 12112,
+          "enc_seconds": 38.0398819,
+          "dec_seconds": 37.7348611,
+          "byte_exact": true
+        },
+        {
+          "mode": "HLN4 forced-NONE",
+          "bytes": 12646,
+          "enc_seconds": 113.212834,
+          "dec_seconds": 112.828603,
+          "byte_exact": true
+        }
+      ],
+      "routing_delta_vs_forced_none_bytes": -6
+    },
+    {
+      "name": "bounded-b2-repo-text",
+      "date": "2026-07-08",
+      "tool": "halo_llama_roundtrip bench-hrr",
+      "input": "build/b2-qwen-preflight-corpus",
+      "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+      "raw_bytes": 14231,
+      "chunk_count": 3,
+      "chunk_bytes": 8192,
+      "ctx": 1025,
+      "block": 1024,
+      "batch_width": 8,
+      "route_tau": 0.55,
+      "donor_hit_rate": 0,
+      "mean_donor_similarity": 0,
+      "prefix_baseline_enwik8_100k_bytes": 11506,
+      "reset_batch8_baseline_enwik8_100k_bytes": 12112,
+      "results": [
+        {
+          "mode": "HLN4 routed",
+          "bytes": 2702,
+          "enc_seconds": 22.5470448,
+          "dec_seconds": 22.249039,
+          "byte_exact": true
+        },
+        {
+          "mode": "HLN1 reset/batch",
+          "bytes": 2668,
+          "enc_seconds": 8.22425339,
+          "dec_seconds": 8.22134542,
+          "byte_exact": true
+        },
+        {
+          "mode": "HLN4 forced-NONE",
+          "bytes": 2702,
+          "enc_seconds": 22.2674565,
+          "dec_seconds": 22.2537399,
+          "byte_exact": true
+        }
+      ],
+      "routing_delta_vs_forced_none_bytes": 0
+    }
+  ],
+  "baselines": {
+    "enwik8_100k": {
+      "prefix_hln3_bytes": 11506,
+      "reset_batch8_bytes": 12112,
+      "source": "benchmarks/benchmark-status.md"
+    },
+    "bounded-b2-repo-text": {
+      "hln3_container_bytes": 4104,
+      "source": "benchmarks/benchmark-status.md and benchmarks/container-axis.md"
+    }
+  },
+  "verdicts": [
+    {
+      "corpus": "enwik8_100k",
+      "verdict": "MISS",
+      "threshold": "HLN4 <= 11,506 B prefix size at <= reset/batch wall-clock on enwik8_100k",
+      "evidence": "HLN4 routed 12640 B, enc/dec 177.111/176.516s; reset/batch 12112 B, enc/dec 38.040/37.735s; prefix baseline 11,506 B and reset baseline 12,112 B from benchmark-status."
+    },
+    {
+      "corpus": "bounded-b2-repo-text",
+      "verdict": "PASS",
+      "threshold": "HLN4 <= 4,104 B on bounded 3-file B2 repo-text slice",
+      "evidence": "HLN4 routed 2702 B, reset/batch 2668 B, forced-NONE 2702 B; bounded B2 HLN3 baseline is 4,104 B."
+    }
+  ]
+}

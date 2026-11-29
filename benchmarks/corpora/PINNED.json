@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "date": "2026-07-08",
+  "canonical_tar_command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C <parent> -cf - <tree> | sha256sum",
+  "models": {
+    "SmolLM2-135M-Instruct-Q8_0.gguf": {
+      "description": "HDET1 Level 1 Q8_0 model identity pin.",
+      "path": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q8_0.gguf",
+      "sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+      "vocab_size": 49152,
+      "merges": 48900
+    }
+  },
+  "corpora": {
+    "b3_halo_versions_small": {
+      "description": "B3 15-version / 720-file reconstructed versioned source/doc corpus; frozen from build/bench3-versioned/corpus/halo-versions-small.",
+      "generator_command": "python3 benchmarks/corpora/gen/generate_corpus.py b3_halo_versions_small build/corpora-pin/b3_halo_versions_small-run1 --overwrite",
+      "seed": "halo-corpora-20260708-frozen-snapshot",
+      "tree_name": "halo-versions-small",
+      "reference_source": "build/bench3-versioned/corpus/halo-versions-small",
+      "file_count": 720,
+      "raw_bytes": 5224797,
+      "canonical_tar_sha256": "b6dcd4572149e138cca6cdbdbd1b176555c59fcc512d3e4ee14cd7ad59702467",
+      "generator_verification": {
+        "run1_sha256": "b6dcd4572149e138cca6cdbdbd1b176555c59fcc512d3e4ee14cd7ad59702467",
+        "run2_sha256": "b6dcd4572149e138cca6cdbdbd1b176555c59fcc512d3e4ee14cd7ad59702467",
+        "identical": true
+      },
+      "baselines": {
+        "tar.xz -9": {
+          "bytes": 71940,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b3_halo_versions_small-run1 -cf - halo-versions-small | xz -9 -c > build/corpora-pin/baselines/b3_halo_versions_small.tar_xz_9"
+        },
+        "tar.xz -9e": {
+          "bytes": 70240,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b3_halo_versions_small-run1 -cf - halo-versions-small | xz -9e -c > build/corpora-pin/baselines/b3_halo_versions_small.tar_xz_9e"
+        },
+        "tar.zstd -19": {
+          "bytes": 77076,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b3_halo_versions_small-run1 -cf - halo-versions-small | zstd -19 -q -c > build/corpora-pin/baselines/b3_halo_versions_small.tar_zstd_19"
+        }
+      }
+    },
+    "b4_docs_json_corpus": {
+      "description": "B4/B10 89-file docs / markdown / JSON corpus; frozen from build/bench-docs-marketing/docs-json-corpus.",
+      "generator_command": "python3 benchmarks/corpora/gen/generate_corpus.py b4_docs_json_corpus build/corpora-pin/b4_docs_json_corpus-run1 --overwrite",
+      "seed": "halo-corpora-20260708-frozen-snapshot",
+      "tree_name": "docs-json-corpus",
+      "reference_source": "build/bench-docs-marketing/docs-json-corpus",
+      "file_count": 89,
+      "raw_bytes": 3233189,
+      "canonical_tar_sha256": "64d077f5b114782a674a448ce3bfff7e35fa29ef0a263a3f75c69dda628dde3c",
+      "generator_verification": {
+        "run1_sha256": "64d077f5b114782a674a448ce3bfff7e35fa29ef0a263a3f75c69dda628dde3c",
+        "run2_sha256": "64d077f5b114782a674a448ce3bfff7e35fa29ef0a263a3f75c69dda628dde3c",
+        "identical": true
+      },
+      "baselines": {
+        "tar.xz -9": {
+          "bytes": 13868,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b4_docs_json_corpus-run1 -cf - docs-json-corpus | xz -9 -c > build/corpora-pin/baselines/b4_docs_json_corpus.tar_xz_9"
+        },
+        "tar.xz -9e": {
+          "bytes": 13572,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b4_docs_json_corpus-run1 -cf - docs-json-corpus | xz -9e -c > build/corpora-pin/baselines/b4_docs_json_corpus.tar_xz_9e"
+        },
+        "tar.zstd -19": {
+          "bytes": 19191,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b4_docs_json_corpus-run1 -cf - docs-json-corpus | zstd -19 -q -c > build/corpora-pin/baselines/b4_docs_json_corpus.tar_zstd_19"
+        }
+      }
+    },
+    "b2_three_file_slice": {
+      "description": "B2 three-file preflight slice from build/b2-qwen-preflight-corpus.",
+      "generator_command": "python3 benchmarks/corpora/gen/generate_corpus.py b2_three_file_slice build/corpora-pin/b2_three_file_slice-run1 --overwrite",
+      "seed": "halo-corpora-20260708-frozen-snapshot",
+      "tree_name": "b2-qwen-preflight-corpus",
+      "reference_source": "build/b2-qwen-preflight-corpus",
+      "file_count": 3,
+      "raw_bytes": 14231,
+      "canonical_tar_sha256": "d75753c88273aaa02185e19c028c5c047d990e7253a42c6554ef0da3cc6bacbf",
+      "generator_verification": {
+        "run1_sha256": "d75753c88273aaa02185e19c028c5c047d990e7253a42c6554ef0da3cc6bacbf",
+        "run2_sha256": "d75753c88273aaa02185e19c028c5c047d990e7253a42c6554ef0da3cc6bacbf",
+        "identical": true
+      },
+      "baselines": {
+        "tar.xz -9": {
+          "bytes": 5644,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b2_three_file_slice-run1 -cf - b2-qwen-preflight-corpus | xz -9 -c > build/corpora-pin/baselines/b2_three_file_slice.tar_xz_9"
+        },
+        "tar.xz -9e": {
+          "bytes": 5640,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b2_three_file_slice-run1 -cf - b2-qwen-preflight-corpus | xz -9e -c > build/corpora-pin/baselines/b2_three_file_slice.tar_xz_9e"
+        },
+        "tar.zstd -19": {
+          "bytes": 5684,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C build/corpora-pin/b2_three_file_slice-run1 -cf - b2-qwen-preflight-corpus | zstd -19 -q -c > build/corpora-pin/baselines/b2_three_file_slice.tar_zstd_19"
+        }
+      }
+    },
+    "enwik8_100k": {
+      "description": "Fixed 100,000-byte enwik8 slice already present in benchmarks/.",
+      "generator_command": null,
+      "seed": null,
+      "tree_name": "enwik8_100k",
+      "reference_source": "benchmarks/enwik8_100k",
+      "file_count": 1,
+      "raw_bytes": 100000,
+      "file_sha256": "581bee9758c531de3795885a1adb331b9c51bfdeefd9a63407815479e22a9072",
+      "canonical_tar_sha256": "1aab41173d4b1e31dc6c39d4140b9c4dadbbe4d665d7cab09c8c9ca4637ef044",
+      "baselines": {
+        "xz -9 raw stream": {
+          "bytes": 33000,
+          "sha256": "c55734f2f6c8d339ac3da05f41e488da73c7bf1bc4b5a683d9231e4f92773bd6",
+          "command": "xz -9 -c benchmarks/enwik8_100k > build/b10-neural/enwik8_100k.xz9"
+        },
+        "xz -9e raw stream": {
+          "bytes": 33016,
+          "sha256": "f7839890d4243dc4772bfd07f07127f933d883dbf62a47bac549e3680459d8d0",
+          "command": "xz -9e -c benchmarks/enwik8_100k > build/b10-neural/enwik8_100k.xz9e"
+        },
+        "zstd -19 raw stream": {
+          "bytes": 33744,
+          "sha256": "58bf6362389d8cabc6e5b9614abb398dc0d9c897b30b623e49b4764819ef7c39",
+          "command": "zstd -19 -q -c benchmarks/enwik8_100k > build/b10-neural/enwik8_100k.zst19"
+        },
+        "7z -mx=9 container": {
+          "bytes": 33096,
+          "sha256": "700356d2b28914b30e3ac82e27f3c2301290c1fd1d609060b8c95aa6d3e719b9",
+          "command": "cd benchmarks && 7z a -bd -bb0 -t7z -mx=9 -mmt=1 /home/admin/halo/build/b10-neural/enwik8_100k.basename.7z enwik8_100k"
+        },
+        "tar.xz -9": {
+          "bytes": 33072,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C benchmarks -cf - enwik8_100k | xz -9 -c > build/corpora-pin/baselines/enwik8_100k.tar_xz_9"
+        },
+        "tar.xz -9e": {
+          "bytes": 33100,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C benchmarks -cf - enwik8_100k | xz -9e -c > build/corpora-pin/baselines/enwik8_100k.tar_xz_9e"
+        },
+        "tar.zstd -19": {
+          "bytes": 33853,
+          "command": "tar --sort=name --mtime=@0 --owner=0 --group=0 -C benchmarks -cf - enwik8_100k | zstd -19 -q -c > build/corpora-pin/baselines/enwik8_100k.tar_zstd_19"
+        }
+      }
+    }
+  }
+}

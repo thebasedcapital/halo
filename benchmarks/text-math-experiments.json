@@ -1,0 +1,281 @@
+{
+  "best_signal": {
+    "baseline": "tar.bz2 -9",
+    "baseline_bytes": 29250,
+    "bytes": 5624,
+    "route": "jsonl-column+xz",
+    "scope": "byte-exact canonical JSONL column transform"
+  },
+  "date": "2026-07-06",
+  "experiments": {
+    "csv_column": {
+      "corpus": "csv-canonical",
+      "file_count": 1,
+      "methods": {
+        "7z -mx=9 solid": {
+          "bytes": 42687,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "compact-frame+xz": {
+          "bytes": 42860,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "csv-column+xz": {
+          "bytes": 12060,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "csv-column+zlib": {
+          "bytes": 42148,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "rar -m5": {
+          "bytes": 57038,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "raw CSV": {
+          "bytes": 399352,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.bz2 -9": {
+          "bytes": 32963,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.gz -9": {
+          "bytes": 60953,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.xz -9e": {
+          "bytes": 43496,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.zstd -19": {
+          "bytes": 51674,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "zip -9": {
+          "bytes": 60840,
+          "scope": "original bytes",
+          "verify": true
+        }
+      },
+      "raw_bytes": 399352,
+      "winner": "csv-column+xz"
+    },
+    "jsonl_column": {
+      "corpus": "jsonl-canonical",
+      "file_count": 1,
+      "methods": {
+        "7z -mx=9 solid": {
+          "bytes": 46501,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "compact-frame+xz": {
+          "bytes": 38324,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "jsonl-column+xz": {
+          "bytes": 5624,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "jsonl-column+zlib": {
+          "bytes": 29449,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "rar -m5": {
+          "bytes": 51177,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "raw JSONL": {
+          "bytes": 733234,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.bz2 -9": {
+          "bytes": 29250,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.gz -9": {
+          "bytes": 58229,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.xz -9e": {
+          "bytes": 38392,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.zstd -19": {
+          "bytes": 45140,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "zip -9": {
+          "bytes": 58151,
+          "scope": "original bytes",
+          "verify": true
+        }
+      },
+      "raw_bytes": 733234,
+      "winner": "jsonl-column+xz"
+    },
+    "repo_text_subset": {
+      "corpus": "repo-text-subset",
+      "file_count": 6,
+      "methods": {
+        "7z -mx=9 solid": {
+          "bytes": 26188,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "compact-frame+xz": {
+          "bytes": 25984,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "line-dict+xz": {
+          "bytes": 30912,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "line-dict+zlib": {
+          "bytes": 36480,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "rar -m5": {
+          "bytes": 30649,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "raw files": {
+          "bytes": 114719,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.bz2 -9": {
+          "bytes": 26323,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.gz -9": {
+          "bytes": 28913,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.xz -9e": {
+          "bytes": 26280,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.zstd -19": {
+          "bytes": 26950,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "zip -9": {
+          "bytes": 30908,
+          "scope": "original bytes",
+          "verify": true
+        }
+      },
+      "raw_bytes": 114719,
+      "winner": "compact-frame+xz"
+    },
+    "versioned_markdown": {
+      "corpus": "versioned-markdown",
+      "file_count": 50,
+      "methods": {
+        "7z -mx=9 solid": {
+          "bytes": 3450,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "compact-frame+xz": {
+          "bytes": 3080,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "line-dict+xz": {
+          "bytes": 3252,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "line-dict+zlib": {
+          "bytes": 3929,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "rar -m5": {
+          "bytes": 133821,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "raw files": {
+          "bytes": 702950,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.bz2 -9": {
+          "bytes": 5934,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.gz -9": {
+          "bytes": 8811,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.xz -9e": {
+          "bytes": 3424,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.zstd -19": {
+          "bytes": 3397,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "zip -9": {
+          "bytes": 136899,
+          "scope": "original bytes",
+          "verify": true
+        }
+      },
+      "raw_bytes": 702950,
+      "winner": "compact-frame+xz"
+    }
+  },
+  "llm_codec_evidence": {
+    "container_py_qwen_bytes": 2587,
+    "container_py_raw_bytes": 45766,
+    "source": "benchmarks/model-sweep.md",
+    "v1.md_qwen_bytes": 1025,
+    "v1.md_raw_bytes": 14013
+  },
+  "tool_availability": {
+    "7z": true,
+    "bzip2": true,
+    "gzip": true,
+    "rar": true,
+    "unrar": true,
+    "xz": true,
+    "zip": true,
+    "zstd": true
+  }
+}

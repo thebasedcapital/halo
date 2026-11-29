@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "date": "2026-07-10",
+  "experiment": "all-capability-profile",
+  "binary": "build/cmake-native/halo_archive_cli",
+  "corpora_verified_against": "benchmarks/corpora/PINNED.json",
+  "baseline_tar_xz_9e": {
+    "b3": 70240,
+    "b4": 13572
+  },
+  "cells": {
+    "b3/noindex": {
+      "bytes": 66616,
+      "pack_s": 1.47,
+      "verify": true,
+      "exact": true,
+      "vs_tarxz9e": 0.9484
+    },
+    "b3/indexed": {
+      "bytes": 405785,
+      "pack_s": 5.1,
+      "verify": true,
+      "exact": true,
+      "vs_tarxz9e": 5.7771
+    },
+    "b3/parity": {
+      "bytes": 67489,
+      "pack_s": 1.66,
+      "verify": true,
+      "exact": true,
+      "vs_tarxz9e": 0.9608
+    },
+    "b3/full": {
+      "bytes": 405801,
+      "pack_s": 5.03,
+      "verify": true,
+      "exact": true,
+      "vs_tarxz9e": 5.7773
+    },
+    "b4/noindex": {
+      "bytes": 12736,
+      "pack_s": 0.2,
+      "verify": true,
+      "exact": true,
+      "vs_tarxz9e": 0.9384
+    },
+    "b4/indexed": {
+      "bytes": 54850,
+      "pack_s": 2.52,
+      "verify": true,
+      "exact": true,
+      "vs_tarxz9e": 4.0414
+    },
+    "b4/parity": {
+      "bytes": 13613,
+      "pack_s": 0.24,
+      "verify": true,
+      "exact": true,
+      "vs_tarxz9e": 1.003
+    },
+    "b4/full": {
+      "bytes": 54865,
+      "pack_s": 2.36,
+      "verify": true,
+      "exact": true,
+      "vs_tarxz9e": 4.0425
+    }
+  },
+  "verdict": {
+    "simultaneity": "FALSE at these corpus sizes: full profile is 5.78x (B3) / 4.04x (B4) tar.xz -9e; lexical index dominates",
+    "parity_cost": {
+      "b3_bytes": 873,
+      "b4_bytes": 877
+    },
+    "file_hashes_on_top_of_index_bytes": {
+      "b3": 16,
+      "b4": 15
+    },
+    "headline_noindex_reproduced": true
+  }
+}

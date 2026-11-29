@@ -1,0 +1,192 @@
+{
+  "date": "2026-07-08",
+  "device": "2026-07-06 full-tree rows CPU-only with llm-ac disabled; 2026-07-07 B2 Qwen preflight used native CUDA Qwen3.5 Q1_0 GGUF; 2026-07-08 B2 refresh used native CUDA SmolLM2-135M Q4_K_M GGUF with HLN3 prefix context",
+  "inputs": [
+    {
+      "description": "The HALO repo itself: `src/` + `tests/` + top-level `*.md`, gitignored junk excluded (file list from `git ls-files`).",
+      "file_count": 29,
+      "input": "halo-repo",
+      "raw_bytes": 169647,
+      "results": [
+        {
+          "bytes": 54664,
+          "pack_seconds": 0.018,
+          "tool": "zip -9 -r",
+          "verify_ok": true
+        },
+        {
+          "bytes": 37629,
+          "pack_seconds": 0.151,
+          "tool": "tar | zstd -19",
+          "verify_ok": true
+        },
+        {
+          "bytes": 36864,
+          "pack_seconds": 0.082,
+          "tool": "tar | xz -9",
+          "verify_ok": true
+        },
+        {
+          "bytes": null,
+          "skipped": "no 7z/7zz/7za binary on PATH",
+          "tool": "7z a (solid)",
+          "verify_ok": null
+        },
+        {
+          "bytes": 290603,
+          "codec_histogram": {
+            "deflate": 25,
+            "neural-byte-prior-huffman": 4
+          },
+          "dedup": {
+            "chunk_refs": 29,
+            "dedup_saved_bytes": 0,
+            "deduped_refs": 0,
+            "logical_bytes": 169647,
+            "unique_chunk_bytes": 169647,
+            "unique_chunks": 29
+          },
+          "pack_seconds": 5.057,
+          "sections": {
+            "accounted_total": 239799,
+            "chunk_store": 48406,
+            "cross_modal_context": 13058,
+            "header": 64,
+            "metadata_index_contract_footer": 178271,
+            "recovery_parity": 0,
+            "unaccounted": 50804
+          },
+          "tool": "halo pack (archive profile, llm-ac disabled)",
+          "verify_ok": true
+        }
+      ]
+    },
+    {
+      "description": "Bounded B2 LLM repo-text preflight: first slices of AGENTS.md, HALO_SPEC.md, and benchmarks/native-roundtrip-timing.md. Parity/context disabled for size-first archive profile.",
+      "file_count": 3,
+      "input": "b2-qwen-preflight-corpus",
+      "raw_bytes": 14231,
+      "results": [
+        {
+          "bytes": 5524,
+          "pack_seconds": 0.07,
+          "tool": "tar | xz -9",
+          "verify_ok": true
+        },
+        {
+          "bytes": 17505,
+          "codec_histogram": {
+            "llm-ac": 2,
+            "zstd": 1
+          },
+          "command_exit_code": 134,
+          "exit_note": "pack wrote archive and verify/unpack printed success, but pack/verify/unpack each aborted after success during llama.cpp CUDA cleanup at ggml_backend_cuda_host_buffer_free_buffer",
+          "model": "/home/admin/models/qwen-heretic/requants/Qwen3.5-9B-Claude-4.6-HighIQ-THINKING-HERETIC-UNCENSORED.Q1_0.gguf",
+          "pack_seconds": 112.65,
+          "sections": {
+            "chunk_store": 9305,
+            "cross_modal_context": 6216,
+            "header": 64,
+            "metadata_index_contract_footer": 1920,
+            "recovery_parity": 0
+          },
+          "tool": "halo pack --codec llm-ac --device cuda --parity off",
+          "unpack_diff_ok": true,
+          "verify_ok": true
+        },
+        {
+          "bytes": 4104,
+          "codec_histogram": {
+            "llm-ac": 3
+          },
+          "command_exit_code": 0,
+          "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+          "pack_seconds": 38.15,
+          "sections": {
+            "header": 64,
+            "chunk_store": 2609,
+            "cross_modal_context": 0,
+            "metadata_index_contract_footer": 1431,
+            "recovery_parity": 0
+          },
+          "tool": "halo pack --codec llm-ac --device cuda --llm-context prefix",
+          "unpack_diff_ok": true,
+          "unpack_seconds": 38.1,
+          "verify_ok": true,
+          "verify_seconds": 38.34,
+          "llm_context": "prefix"
+        }
+      ],
+      "notes": "Current SmolLM2 prefix run: header 64, chunk store 2,609, context 0, metadata/index/contract/footer 1,431; verify/unpack/diff OK."
+    },
+    {
+      "description": "Synthetic project with natural duplication: a vendored dep copied twice (`vendor/dep-a` == `vendor/dep-b`), three near-identical ~170KB reports (v1.md \u00d712 with small edits), seeded-random binary blobs with one exact duplicate, and the same README dropped in two places.",
+      "file_count": 52,
+      "input": "synthetic-project",
+      "raw_bytes": 1416958,
+      "results": [
+        {
+          "bytes": 724025,
+          "pack_seconds": 0.055,
+          "tool": "zip -9 -r",
+          "verify_ok": true
+        },
+        {
+          "bytes": 391443,
+          "pack_seconds": 0.17,
+          "tool": "tar | zstd -19",
+          "verify_ok": true
+        },
+        {
+          "bytes": 392168,
+          "pack_seconds": 0.269,
+          "tool": "tar | xz -9",
+          "verify_ok": true
+        },
+        {
+          "bytes": null,
+          "skipped": "no 7z/7zz/7za binary on PATH",
+          "tool": "7z a (solid)",
+          "verify_ok": null
+        },
+        {
+          "bytes": 1064002,
+          "codec_histogram": {
+            "deflate": 25,
+            "neural-byte-prior-huffman": 1,
+            "raw": 7
+          },
+          "dedup": {
+            "chunk_refs": 61,
+            "dedup_saved_bytes": 406528,
+            "deduped_refs": 28,
+            "logical_bytes": 1416958,
+            "unique_chunk_bytes": 1010430,
+            "unique_chunks": 33
+          },
+          "pack_seconds": 13.362,
+          "sections": {
+            "accounted_total": 714688,
+            "chunk_store": 411237,
+            "cross_modal_context": 16551,
+            "header": 64,
+            "metadata_index_contract_footer": 286836,
+            "recovery_parity": 0,
+            "unaccounted": 349314
+          },
+          "tool": "halo pack (archive profile, llm-ac disabled)",
+          "verify_ok": true
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Baseline `7z a (solid)` skipped: no 7z/7zz/7za binary on PATH.",
+    "llm-ac (codec 4) was disabled for the 2026-07-06 full-tree rows because that run was CPU-only; the 2026-07-08 bounded SmolLM2 preflight uses native CUDA llm-ac, proves byte-exact data, exits cleanly, and beats tar.xz.",
+    "On `halo-repo` HALO loses to tar | xz -9 (290,603 vs 36,864 bytes). Why: (1) without llm-ac its strongest per-chunk codec is a static byte-prior coder, far weaker than zstd-19/xz-9 cross-file solid compression; (2) HALO carries 191,329 bytes of context/parity/index/contract overhead that tar pipelines simply don't have; (3) chunk-level content addressing dedups exact repeats but cannot exploit cross-file redundancy *within* non-identical chunks, which solid compressors do exploit.",
+    "On `b2-qwen-preflight-corpus`, the SmolLM2 prefix size-first HALO path beats tar | xz -9 on the bounded preflight (4,104 vs 5,524 bytes) with clean verify/unpack. Full source-tree B2 publication is still pending.",
+    "On `synthetic-project` HALO loses to tar | zstd -19 (1,064,002 vs 391,443 bytes). Why: (1) without llm-ac its strongest per-chunk codec is a static byte-prior coder, far weaker than zstd-19/xz-9 cross-file solid compression; (2) HALO carries 303,387 bytes of context/parity/index/contract overhead that tar pipelines simply don't have; (3) chunk-level content addressing dedups exact repeats but cannot exploit cross-file redundancy *within* non-identical chunks, which solid compressors do exploit.",
+    "HALO pack time is dominated by pure-Python per-byte entropy coders trying every codec candidate per chunk in the non-llm run; the bounded LLM preflight is instead dominated by native llama.cpp arithmetic coding."
+  ],
+  "spec": "HALO_SPEC.md \u00a711.1 container axis / roadmap item 6"
+}

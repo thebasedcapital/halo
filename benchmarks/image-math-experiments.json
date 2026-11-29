@@ -1,0 +1,160 @@
+{
+  "best_signal": {
+    "baseline": "tar.xz -9e",
+    "baseline_bytes": 743368,
+    "bytes": 4312,
+    "route": "ppm-delta-planar+xz",
+    "scope": "byte-exact raw PPM image-set corpus"
+  },
+  "date": "2026-07-06",
+  "experiments": {
+    "encoded_exact": {
+      "corpus": "benchmarks/corpora/images",
+      "file_count": 8,
+      "methods": {
+        "compact-frame+xz": {
+          "bytes": 10144,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "compact-frame+zlib": {
+          "bytes": 10487,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "compact-frame+zstd19": {
+          "bytes": 10412,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "exact-dedup+xz": {
+          "bytes": 10368,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "raw files": {
+          "bytes": 14547,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.xz -9e": {
+          "bytes": 10344,
+          "scope": "original bytes",
+          "verify": true
+        }
+      },
+      "raw_bytes": 14547,
+      "winner": "compact-frame+xz"
+    },
+    "gif_lzw": {
+      "corpus": "benchmarks/corpora/images",
+      "file_count": 1,
+      "methods": {
+        "GIF LZW-codes+xz": {
+          "bytes": 788,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "GIF LZW-codes+zlib": {
+          "bytes": 999,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "GIF compact-frame+xz": {
+          "bytes": 788,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "source GIF bytes": {
+          "bytes": 1134,
+          "scope": "original bytes",
+          "verify": true
+        }
+      },
+      "raw_gif_bytes": 1134,
+      "winner": "GIF compact-frame+xz"
+    },
+    "png_semantic": {
+      "corpus": "benchmarks/corpora/images",
+      "file_count": 5,
+      "methods": {
+        "PNG filtered-stream+xz": {
+          "bytes": 5772,
+          "scope": "pixel stream, not original PNG bytes",
+          "verify": true
+        },
+        "PNG pixels+xz": {
+          "bytes": 5672,
+          "scope": "pixels, not original PNG bytes",
+          "verify": true
+        },
+        "PNG pixels+zlib": {
+          "bytes": 12382,
+          "scope": "pixels, not original PNG bytes",
+          "verify": true
+        },
+        "source PNG bytes": {
+          "bytes": 12335,
+          "scope": "original bytes",
+          "verify": true
+        }
+      },
+      "raw_png_bytes": 12335,
+      "verdict": "promising semantic codec, not byte-exact original PNG archive",
+      "winner": "PNG pixels+xz"
+    },
+    "ppm_delta": {
+      "corpus": "build/image-math/ppm-versioned",
+      "file_count": 16,
+      "methods": {
+        "compact-frame+xz": {
+          "bytes": 734828,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "ppm-delta-mst-planar+xz": {
+          "bytes": 4388,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "ppm-delta-mst-planar+zlib": {
+          "bytes": 19591,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "ppm-delta-planar+xz": {
+          "bytes": 4312,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "ppm-delta-prev+xz": {
+          "bytes": 62240,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "ppm-delta-prev+zlib": {
+          "bytes": 205878,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "raw PPM files": {
+          "bytes": 3145968,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.xz -9e": {
+          "bytes": 743368,
+          "scope": "original bytes",
+          "verify": true
+        },
+        "tar.zstd -19": {
+          "bytes": 2822190,
+          "scope": "original bytes",
+          "verify": true
+        }
+      },
+      "raw_bytes": 3145968,
+      "winner": "ppm-delta-planar+xz"
+    }
+  }
+}

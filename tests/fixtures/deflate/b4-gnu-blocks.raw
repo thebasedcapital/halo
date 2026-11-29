@@ -1,0 +1,2261 @@
+ contract.** Never a silent lossy/lossless binary. Every archive carries a machine-verifiable statement of what it guarantees.
+4. **Honesty labels on everything generative.** A reconstruction is never presented as an original without verification metadata. No hallucination-with-a-checksum sold as lossless.
+5. **Physics is respected.** Random/high-entropy data is not compressible. Neural decode is slower than zstd, not faster. Claims in this spec are bounded by information theory, not marketing.
+
+---
+
+## 2. Container Layout
+
+```text
+HALO Container
+├── Header
+│   ├── magic bytes ("HALO"), format version
+│   ├── model hash (SHA-256 of quantized reference model)
+│   ├── inference spec version (integer-op level)
+│   ├── profile flags
+│   └── block map offset
+├── Contract Block            ← §7
+├── Manifest
+│   ├── file tree, MIME/modality tags
+│   ├── timestamps, permissions, provenance
+│   └── per-file: codec layer, fidelity level, chunk refs
+├── Chunk Store
+│   ├── content-addressed chunks (CDC, ~64KB–1MB)
+│   ├── per-chunk: modality tag, codec id, fidelity level
+│   ├── parity/recovery chunks (Reed–Solomon)
+│   └── encrypted chunks (AES-256-GCM, per-chunk keys)
+├── Cross-Modal Context Block  ← §6
+├── Trailing Index             ← §5
+│   ├── hypervector store (HRR bundle per directory/file)
+│   ├── coarse embedding table (chunk → embedding)
+│   └── full-text index (optional)
+└── Integrity
+    ├── Merkle tree over chunks
+    ├── signatures
+    └── contract verification receipts
+```
+
+- **Content addressing:** every chunk keyed by hash → exact dedup across the entire archive for free. Content-defined chunking (FastCDC-style) so insertions don't shift all boundaries.
+- **Trailing index is mmap-able:** search a cold archive by reading only the tail.
+- **Escape hatches everywhere:** any chunk may be coded with plain zstd (codec id 0) when the neural prior loses.
+
+---
+
+## 3. Layer 1 — Neural Entropy Coding (text, code, structured data)
+
+The engine. This is where the ratios come from.
+
+### 3.1 Reference Model
+
+- Frozen ~1–3B parameter model, int8 quantized, pinned by SHA-256 in the header.
+- **Deterministic integer-only inference spec.** Bit-exact decode across hardware is non-negotiable — the spec defines inference at the integer op level (the way JPEG defined the DCT), not "run llama.cpp and pray." Float nondeterminism is the single biggest engineering risk in this format.
+- Fallback tier: a ~100M model profile for CPU-only decode at worse ratios.
+- Model weights are a shared system dependency (~1GB), installed once, referenced by hash by every archive.
+
+### 3.2 Coder
+
+- rANS (range asymmetric numeral system) coder against the model's next-token distribution.
+- Per-chunk entropy probe at encode time: if the model prior loses to zstd (already-compressed data, ciphertext, random bytes), the chunk falls back to codec 0. Decided per chunk, recorded in chunk metadata.
+
+### 3.3 Expected Performance (honest numbers)
+
+| Data | vs zip/gzip | Basis |
+|---|---|---|
+| English text | ~5–10× smaller | LLM arithmetic coding reaches ~0.4 bits/byte vs gzip's ~2.6 |
+| Source code | ~5–10× smaller | Same mechanism; code is highly predictable |
+| Already-compressed / random | no gain | Information theory; zstd fallback |
+| Camera RAW (lossless) | ~2–3× over existing lossless codecs | Sensor noise dominates and is incompressible |
+
+**Measured (2026-07-06, gpt2-124M float32, RTX 4000, hash-verified round trip):**
+
+| Corpus | Raw | LLM-AC | bits/byte | Best classical | LLM ratio |
+|---|---|---|---|---|---|
+| v1.md (prose) | 11,987 B | 1,185 B | **0.79** | xz 1,848 B (6.49×) | **10.12×** ✓ |
+| src_corpus.txt (code) | 64,027 B | 10,832 B | **1.35** | xz 14,156 B (4.52×) | **5.91×** ✓ |
+
+Base gpt2 already clears the 5–10× claim on prose and beats xz on code despite not being code-trained. Roadmap item 1 (credibility gate) is passed.
+
+Decode speed: **MB/s (GPU forward pass), not GB/s.** HALO trades decode compute for size. This is the correct trade for archival, datasets, cold storage, and slow links — and the wrong trade for "unzip now on a potato."
+
+---
+
+## 4. Layer 2 — Fidelity Ladder (media)
+
+A truncatable pyramid. Chop the file at any layer boundary; it still decodes.
+
+| Level | Contents | Guarantee |
+|---|---|---|
+| L0 | Semantic latent: diffusion latent + seed + conditioning | Perceptually plausible reconstruction (~1000:1 class ratios). **Generative — labeled as such.** |
+| L1–L3 | Residual pyramids coded against the reconstruction below; each layer roughly halves error | Bounded perceptual error (e.g., LPIPS threshold declared in contract) |
+| L4 | Exact residual | Bit-exact lossless, hash-verified |
+
+- One archive serves thumbnail, preview, streaming, and archival from the same bytes.
+- **Every L0-only reconstruction carries a mandatory honesty label** (`reconstructed: true`, confidence, allowed-deviation class) and a perceptual-hash verification record. The format cannot silently substitute a plausible fake for an original.
+- Generative-only storage (AURA's "Mode 3": store a description, regenerate the asset) is permitted as a profile but is classified as **generation, not compression** — the contract must declare `original: unrecoverable`.
+
+---
+
+## 5. Layer 3 — Holograp
+
+# Search Without Extraction Demo
+
+Existing CLI command: `build/cmake-native/halo_cli search ARCHIVE QUERY --limit N`.
+
+Corpus: `benchmarks/corpora/search-demo` (395 raw bytes, 4 files).
+Archive: `benchmarks/search-demo.halo` (11968 bytes).
+Pack wall time: 0.7184s.
+
+Implementation note: `search_archive()` reads archive metadata/trailing token index via `read_metadata()` and does not decode chunk payloads; extraction baseline unpacks all files first.
+
+| query | halo search seconds | top result | matched terms | extract+scan baseline seconds |
+|---|---:|---|---|---:|
+| `checkpoint recovery` | 0.0715 | `docs/checkpoint.md` | ['checkpoint', 'recovery'] | 0.1998 |
+| `AES GCM` | 0.0763 | `README.md` | ['aes', 'gcm'] | 0.1994 |
+| `model hash mismatch` | 0.0715 | `src/model.cpp` | ['model', 'hash', 'mismatch'] | 0.1992 |
+
+## Raw search outputs
+
+### `checkpoint recovery`
+```json
+[
+  {
+    "matched_terms": [
+      "checkpoint",
+      "recovery"
+    ],
+    "path": "docs/checkpoint.md",
+    "score": 3,
+    "sha256": "a9bc9d0e4ce875808b827fa863a10c7ecc878ebdc9fdcfbe5278e2d7469b13d0",
+    "size": 111
+  },
+  {
+    "matched_terms": [
+      "checkpoint",
+      "recovery"
+    ],
+    "path": "README.md",
+    "score": 2,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  }
+]
+```
+### `AES GCM`
+```json
+[
+  {
+    "matched_terms": [
+      "aes",
+      "gcm"
+    ],
+    "path": "README.md",
+    "score": 2,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  },
+  {
+    "matched_terms": [
+      "aes",
+      "gcm"
+    ],
+    "path": "docs/crypto.md",
+    "score": 2,
+    "sha256": "7493e5a5ff41fbeaa94f0b8aa1245967d0696b943fbda673ca2c63ee9b2c5df2",
+    "size": 86
+  }
+]
+```
+### `model hash mismatch`
+```json
+[
+  {
+    "matched_terms": [
+      "model",
+      "hash",
+      "mismatch"
+    ],
+    "path": "src/model.cpp",
+    "score": 4,
+    "sha256": "9ad86eeb153f0dc7b697ad2eaf3c8deb2f1937453938aa40043f5ef025615a40",
+    "size": 95
+  },
+  {
+    "matched_terms": [
+      "model",
+      "hash",
+      "mismatch"
+    ],
+    "path": "README.md",
+    "score": 3,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  }
+]
+```
+
+
+{
+  "date": "2026-07-08",
+  "corpus": "build/bench-docs-marketing/docs-json-corpus",
+  "raw_bytes": 3233189,
+  "file_count": 89,
+  "artifacts_dir": "build/bench-docs-marketing/archives and build/b4-struct-refresh-*",
+  "progress": "5/5 compression steps completed; 7z skipped because no binary is installed",
+  "results": [
+    {
+      "tool": "zip -9 -r",
+      "command": "zip -9 -r -q build/bench-docs-marketing/archives/docs-json-corpus.zip docs-json-corpus",
+      "bytes": 814357,
+      "raw_ratio": 3.970235412724395,
+      "seconds": 0.137
+    },
+    {
+      "tool": "tar | zstd -19",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | zstd -19 -q -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.zst",
+      "bytes": 213001,
+      "raw_ratio": 15.17921981586941,
+      "seconds": 1.071
+    },
+    {
+      "tool": "tar | xz -9",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | xz -9 -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.xz",
+      "bytes": 208688,
+      "raw_ratio": 15.49293203250786,
+      "seconds": 0.522
+    },
+    {
+      "tool": "7z a -mx=9",
+      "command": "7z a -mx=9 docs-json-corpus.7z docs-json-corpus",
+      "bytes": null,
+      "raw_ratio": null,
+      "seconds": null,
+      "skipped": "no 7z/7zz/7za on PATH"
+    },
+    {
+      "tool": "halo pack no-llm",
+      "command": "build/cmake-native/halo_cli pack SOURCE OUT.halo --codec raw",
+      "bytes": 3290223,
+      "raw_ratio": 0.9826656126347667,
+      "seconds": 79.005,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 94,
+      "codec_histogram": {
+        "deflate": 94
+      }
+    },
+    {
+      "tool": "halo native zstd/no-index",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd.halo --no-context",
+      "bytes": 805079,
+      "raw_ratio": 4.016983426321293,
+      "seconds": 0.1145361509998329,
+      "verify_ok": true,
+      "files": 89,
+      "codec_histogram": {
+        "zstd": 89
+      }
+    },
+    {
+      "tool": "halo native zstd/indexed",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo --no-context --index",
+      "bytes": 1072232,
+      "raw_ratio": 3.0153819322683897,
+      "seconds": 1.83,
+      "verify_ok": true,
+      "files": 89,
+      "query": {
+        "command": "build/halo_container_cli query build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 18741,
+        "bytes_consulted_ratio": 0.017478493460370517
+      }
+    },
+    {
+      "tool": "halo structural solid/no-index",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-v4/docs.halo",
+      "bytes": 208376,
+      "raw_ratio": 15.51612949667908,
+      "seconds": 3.75,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "codec_histogram": {
+        "xz": 1,
+        "jsonl-column-lzma": 1
+      },
+      "payload_bytes": 201788,
+      "metadata_footer_bytes": 6524
+    },
+    {
+      "tool": "halo structural solid/indexed",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-index-v2/docs-indexed.halo --index",
+      "bytes": 251192,
+      "raw_ratio": 12.871385235198574,
+      "seconds": 5.28,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "index_budget": {
+        "payload_bytes": 201788,
+        "budget_bytes": 60536,
+        "stored_bytes": 9826,
+        "within_budget": true,
+        "removed_terms": 6000,
+        "remaining_terms": 1196
+      },
+      "query": {
+        "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 3177,
+        "bytes_consulted_ratio": 0.012647695786490016
+      }
+    }
+  ],
+  "search_demo": {
+    "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+    "seconds_wall_observed": null,
+    "top_results": 5,
+    "extraction_needed": false,
+    "bytes_consulted": 3177,
+    "bytes_consulted_ratio": 0.012647695786490016
+  },
+  "verify_demo": {
+    "command": "build/cmake-native/halo_cli verify build/b4-struct-refresh-v4/docs.halo",
+    "ok": true,
+    "files": 89
+  },
+  "slow_link": {
+    "formula": "total = encode + transfer + decode; transfer uses decimal Mbps",
+    "methods": [
+      {
+        "method": "zip -9",
+        "bytes": 814357,
+        "encode_s": 0.13774652999965473,
+        "decode_s": 0.030907990999985487,
+        "total_s": {
+          "10Mbps": 0.8201401209996403,
+          "50Mbps": 0.29895164099964017,
+          "100Mbps": 0.2338030809996402
+        }
+      },
+      {
+        "method": "tar.zstd -19",
+        "bytes": 213001,
+        "encode_s": 0.9126248099999502,
+        "decode_s": 0.014264901000075042,
+        "total_s": {
+          "10Mbps": 1.0972905110000253,
+          "50Mbps": 0.9609698710000253,
+          "100Mbps": 0.9439297910000253
+        }
+      },
+      {
+        "method": "tar.xz -9",
+        "bytes": 208688,
+        "encode_s": 0.4659146929997951,
+        "decode_s": 0.03958646500017494,
+        "total_s": {
+          "10Mbps": 0.67245155799997,
+          "50Mbps": 0.5388912379999701,
+          "100Mbps": 0.5221961979999701
+        }
+      },
+      {
+        "method": "halo native zstd/no-index",
+        "bytes": 805079,
+        "encode_s": 0.11315681600011886,
+        "decode_s": 0.035500538000371305,
+        "total_s": {
+          "10Mbps": 0.7927205540004901,
+          "50Mbps": 0.27746999400049016
+
+- paragraph 0: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 1: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 2: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 3: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 4: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 5: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 6: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 7: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 8: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 9: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 10: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 11: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 12: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 13: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 14: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 15: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 16: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 17: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 18: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 19: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 20: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 21: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 22: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 23: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 24: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 25: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 26: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 27: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 28: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 29: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 30: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 31: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 32: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 33: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 34: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 35: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 36: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 37: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 38: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 39: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 40: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 41: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 42: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 43: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 44: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 45: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 46: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 47: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 48: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 49: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 50: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 51: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 52: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 53: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 54: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 55: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 56: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 57: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 58: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 59: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 60: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 61: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 62: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 63: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 64: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 65: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 66: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 67: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 68: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 69: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 70: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 71: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 72: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 73: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 74: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 75: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 76: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 77: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 78: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 79: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+# HALO docs shard 19
+
+# HALO: A Byte-Exact, Searchable Archive Format with Structural Solid Compression and Neural Arithmetic Coding
+
+Draft 1. Date: 2026-07-08.
+
+Authors: TBD.
+
+## Abstract
+
+HALO is a prototype archive format that attempts to combine three properties that are usually evaluated separately: byte-exact archival roundtrip, search without extraction, and payload compression competitive with strong solid classical compressors. The current v0.2 prototype uses a native container with verified payload hashes, an optional seekable lexical index, structural solid grouping for text-like files, columnar transforms for simple CSV and JSONL, native weight transforms for model artifacts, and an experimental LLM-assisted arithmetic coder.
+
+This draft reports the state of the implementation and the local benchmark evidence as of 2026-07-08. The strongest result is a narrow size win on a 3.23 MB docs/markdown/JSON corpus: HALO stores the corpus in 208,376 B, compared with 208,688 B for `tar.xz -9`, while preserving byte-exact unpack. With a search index, the same corpus is 251,192 B and answers a lexical query without extraction. On a 17.50 MB real dataset metadata corpus, HALO stores an indexed archive in 550,079 B, compared with 693,068 B for `tar.zstd -19` and 610,652 B for `tar.xz -9e`. The current prototype also proves recovery, integrity receipts, and sub-1% byte-read search on selective large-index queries.
+
+The headline compression claim is not yet proven. The B4 docs win is only 312 B over `tar.xz`, B3 versioned-source archives still need a real-corpus rerun after the whole-solid selector and compact manifest changes, the indexed B4 archive is larger than `tar.xz`, and the slow-link wall-clock benchmark loses because xz-backed structural solid encode/decode dominates runtime. LLM arithmetic coding shows promising size on bounded text slices but remains much too slow and misses the target entropy threshold at scale. This paper therefore presents HALO as a research prototype with several verified components, not as a finished archive format.
+
+Keywords: archival format, lossless compression, solid compression, searchable archives, neural compression, arithmetic coding, data integrity.
+
+## 1. Introduction
+
+General-purpose archive formats optimize for different points in the design space. `tar.xz` and solid `7z` optimize size by sharing context across files, but they do not provide native query over archived contents. Search systems provide retrieval, but they usually live beside archives rather than inside byte-exact containers. Neural compression systems can produce strong predictions on text, but they are often slow, model-dependent, or difficult to integrate into a portable archival contract.
+
+HALO explores a combined target:
+
+1. Store files byte-exactly.
+2. Verify archives without trusting generative reconstruction.
+3. Search selected content without full extraction.
+4. Use profile-aware compression for text, datasets, model weights, and structured records.
+5. Remain honest about overhead from metadata, indexes, recovery, model context, and contracts.
+
+The project benchmark bar is intentionally aggressive: real `.halo` archives should materially beat `tar.xz` or solid `7z`, unpack byte-exactly, and remain searchable without extraction. At the time of this draft, HALO has verified several subgoals but has not achieved the final headline.
+
+## 1.1 Baseline: What `tar.xz` Is Doing
+
+The `tar.xz` baseline is two systems composed in sequence. `tar` first serializes a directory tree into one byte stream with file headers and payloads. `xz` then compresses that single stream using XZ Utils, whose core compressor is based on the LZMA SDK and adapted for the `.xz` format. LZMA/LZMA2 is effective here because it uses a large sliding dictionary to find long repeated byte strings, encodes literals and match decisions with context models, and range-codes the resulting symbols. The practical result is that related files in a tar stream share compression context across file boundaries.
+
+HALO cannot beat that by chunking every file independently. The route that competes is to keep `tar.xz`'s useful property, long cross-file context, while removing or reducing costs that tar cannot avoid:
+
+1. Group related small files into solid payloads so dictionary matches cross file boundaries.
+2. Use structural transforms for data where the byte format has columns or records.
+3. Store only enough manifest information to reconstruct exact files.
+4. Keep the optional search index under an explicit payload-relative byte budget.
+
+## 2. Design Goals
+
+HALO is built around an exactness-first contract. A decoded archive must reproduce original bytes, not plausible regenerated content. The current implementation treats non-original previews, semantic routes, and model predictions as auxiliary data. They can help retrieval or compression, but they are never the data of record.
+
+The core goals are:
+
+| goal | current state |
+|---|---|
+| Byte-exact unpack | Implemented and verified in focused benchmarks |
+| Payload integrity | Per-payload SHA-256, decoded chunk SHA-256, file SHA-256, Merkle root |
+| Search without extraction | Implemented through MAN1 + HIDX2; selective big-query byte moat passes |
+| Solid compression | Implemented for zstd, lzma, structural JSONL, structural CSV, forced llm-ac text |
+| Dataset profile | Implemented and passes on a real local metadata corpus |
+| LLM compression | Implemented as HLN1/HLN2/HLN3, but still too slow and below target quality |
+| Recovery | Optional parity path implemented and verified on a focused corruption benchmark |
+| Final size headline | Not proven |
+
+## 3. Container Overview
+
+The v0.2 container layout is:
+
+```text
+[64 B HALO header][payload chunks + binary sections][metadata][16 B footer]
+```
+
+The header records the fixed magic, version, model hash field, profile flags, and metadata offset. The footer records metadata size and a footer magic. Metadata is JSON and should be zlib-compressed as `H
+
+# HALO — Holographic Archive with Learned Optimization
+
+**Version:** 0.1 draft
+**Status:** Design specification
+**One-liner:** An AI-native archive format that compresses residuals against a shared frozen foundation model, exposes a truncatable fidelity ladder, embe                        b4_docs_json_corpus/docs-json-corpus/markdown/doc-020.md                                            0000644 0000000 0000000 00000106750 00000000000 020277  0                                                                                                    ustar                                                                                                                                                                                                                                                          # HALO docs shard 20
+
+# HALO: A Byte-Exact, Searchable Archive Format with Structural Solid Compression and Neural Arithmetic Coding
+
+Draft 1. Date: 2026-07-08.
+
+Authors: TBD.
+
+## Abstract
+
+HALO is a prototype archive format that attempts to combine three properties that are usually evaluated separately: byte-exact archival roundtrip, search without extraction, and payload compression competitive with strong solid classical compressors. The current v0.2 prototype uses a native container with verified payload hashes, an optional seekable lexical index, structural solid grouping for text-like files, columnar transforms for simple CSV and JSONL, native weight transforms for model artifacts, and an experimental LLM-assisted arithmetic coder.
+
+This draft reports the state of the implementation and the local benchmark evidence as of 2026-07-08. The strongest result is a narrow size win on a 3.23 MB docs/markdown/JSON corpus: HALO stores the corpus in 208,376 B, compared with 208,688 B for `tar.xz -9`, while preserving byte-exact unpack. With a search index, the same corpus is 251,192 B and answers a lexical query without extraction. On a 17.50 MB real dataset metadata corpus, HALO stores an indexed archive in 550,079 B, compared with 693,068 B for `tar.zstd -19` and 610,652 B for `tar.xz -9e`. The current prototype also proves recovery, integrity receipts, and sub-1% byte-read search on selective large-index queries.
+
+The headline compression claim is not yet proven. The B4 docs win is only 312 B over `tar.xz`, B3 versioned-source archives still need a real-corpus rerun after the whole-solid selector and compact manifest changes, the indexed B4 archive is larger than `tar.xz`, and the slow-link wall-clock benchmark loses because xz-backed structural solid encode/decode dominates runtime. LLM arithmetic coding shows promising size on bounded text slices but remains much too slow and misses the target entropy threshold at scale. This paper therefore presents HALO as a research prototype with several verified components, not as a finished archive format.
+
+Keywords: archival format, lossless compression, solid compression, searchable archives, neural compression, arithmetic coding, data integrity.
+
+## 1. Introduction
+
+General-purpose archive formats optimize for different points in the design space. `tar.xz` and solid `7z` optimize size by sharing context across files, but they do not provide native query over archived contents. Search systems provide retrieval, but they usually live beside archives rather than inside byte-exact containers. Neural compression systems can produce strong predictions on text, but they are often slow, model-dependent, or difficult to integrate into a portable archival contract.
+
+HALO explores a combined target:
+
+1. Store files byte-exactly.
+2. Verify archives without trusting generative reconstruction.
+3. Search selected content without full extraction.
+4. Use profile-aware compression for text, datasets, model weights, and structured records.
+5. Remain honest about overhead from metadata, indexes, recovery, model context, and contracts.
+
+The project benchmark bar is intentionally aggressive: real `.halo` archives should materially beat `tar.xz` or solid `7z`, unpack byte-exactly, and remain searchable without extraction. At the time of this draft, HALO has verified several subgoals but has not achieved the final headline.
+
+## 1.1 Baseline: What `tar.xz` Is Doing
+
+The `tar.xz` baseline is two systems composed in sequence. `tar` first serializes a directory tree into one byte stream with file headers and payloads. `xz` then compresses that single stream using XZ Utils, whose core compressor is based on the LZMA SDK and adapted for the `.xz` format. LZMA/LZMA2 is effective here because it uses a large sliding dictionary to find long repeated byte strings, encodes literals and match decisions with context models, and range-codes the resulting symbols. The practical result is that related files in a tar stream share compression context across file boundaries.
+
+HALO cannot beat that by chunking every file independently. The route that competes is to keep `tar.xz`'s useful property, long cross-file context, while removing or reducing costs that tar cannot avoid:
+
+1. Group related small files into solid payloads so dictionary matches cross file boundaries.
+2. Use structural transforms for data where the byte format has columns or records.
+3. Store only enough manifest information to reconstruct exact files.
+4. Keep the optional search index under an explicit payload-relative byte budget.
+
+## 2. Design Goals
+
+HALO is built around an exactness-first contract. A decoded archive must reproduce original bytes, not plausible regenerated content. The current implementation treats non-original previews, semantic routes, and model predictions as auxiliary data. They can help retrieval or compression, but they are never the data of record.
+
+The core goals are:
+
+| goal | current state |
+|---|---|
+| Byte-exact unpack | Implemented and verified in focused benchmarks |
+| Payload integrity | Per-payload SHA-256, decoded chunk SHA-256, file SHA-256, Merkle root |
+| Search without extraction | Implemented through MAN1 + HIDX2; selective big-query byte moat passes |
+| Solid compression | Implemented for zstd, lzma, structural JSONL, structural CSV, forced llm-ac text |
+| Dataset profile | Implemented and passes on a real local metadata corpus |
+| LLM compression | Implemented as HLN1/HLN2/HLN3, but still too slow and below target quality |
+| Recovery | Optional parity path implemented and verified on a focused corruption benchmark |
+| Final size headline | Not proven |
+
+## 3. Container Overview
+
+The v0.2 container layout is:
+
+```text
+[64 B HALO header][payload chunks + binary sections][metadata][16 B footer]
+```
+
+The header records the fixed magic, version, model hash field, profile flags, and metadata offset. The footer records metadata size and a footer magic. Metadata is JSON and should be zlib-compressed as `H
+
+# HALO — Holographic Archive with Learned Optimization
+
+**Version:** 0.1 draft
+**Status:** Design specification
+**One-liner:** An AI-native archive format that compresses residuals against a shared frozen foundation model, exposes a truncatable fidelity ladder, embeds a queryable holographic index, and declares its fidelity guarantees as machine-verifiable contracts.
+
+---
+
+## 1. Design Principles
+
+1. **Compression is prediction.** The entropy coder codes residuals against a frozen model's probability distribution, not against a dictionary built from the file itself.
+2. **One container, many profiles.** No format-family fragmentation (`.datagrove`, `.mindpack`, etc.). One container, profile flags in the header.
+3. **Fidelity is a dial, declared as a contract.** Never a silent lossy/lossless binary. Every archive carries a machine-verifiable statement of what it guarantees.
+4. **Honesty labels on everything generative.** A reconstruction is never presented as an original without verification metadata. No hallucination-with-a-checksum sold as lossless.
+5. **Physics is respected.** Random/high-entropy data is not compressible. Neural decode is slower than zstd, not faster. Claims in this spec are bounded by information theory, not marketing.
+
+---
+
+## 2. Container Layout
+
+```text
+HALO Container
+├── Header
+│   ├── magic bytes ("HALO"), format version
+│   ├── model hash (SHA-256 of quantized reference model)
+│   ├── inference spec version (integer-op level)
+│   ├── profile flags
+│   └── block map offset
+├── Contract Block            ← §7
+├── Manifest
+│   ├── file tree, MIME/modality tags
+│   ├── timestamps, permissions, provenance
+│   └── per-file: codec layer, fidelity level, chunk refs
+├── Chunk Store
+│   ├── content-addressed chunks (CDC, ~64KB–1MB)
+│   ├── per-chunk: modality tag, codec id, fidelity level
+│   ├── parity/recovery chunks (Reed–Solomon)
+│   └── encrypted chunks (AES-256-GCM, per-chunk keys)
+├── Cross-Modal Context Block  ← §6
+├── Trailing Index             ← §5
+│   ├── hypervector store (HRR bundle per directory/file)
+│   ├── coarse embedding table (chunk → embedding)
+│   └── full-text index (optional)
+└── Integrity
+    ├── Merkle tree over chunks
+    ├── signatures
+    └── contract verification receipts
+```
+
+- **Content addressing:** every chunk keyed by hash → exact dedup across the entire archive for free. Content-defined chunking (FastCDC-style) so insertions don't shift all boundaries.
+- **Trailing index is mmap-able:** search a cold archive by reading only the tail.
+- **Escape hatches everywhere:** any chunk may be coded with plain zstd (codec id 0) when the neural prior loses.
+
+---
+
+## 3. Layer 1 — Neural Entropy Coding (text, code, structured data)
+
+The engine. This is where the ratios come from.
+
+### 3.1 Reference Model
+
+- Frozen ~1–3B parameter model, int8 quantized, pinned by SHA-256 in the header.
+- **Deterministic integer-only inference spec.** Bit-exact decode across hardware is non-negotiable — the spec defines inference at the integer op level (the way JPEG defined the DCT), not "run llama.cpp and pray." Float nondeterminism is the single biggest engineering risk in this format.
+- Fallback tier: a ~100M model profile for CPU-only decode at worse ratios.
+- Model weights are a shared system dependency (~1GB), installed once, referenced by hash by every archive.
+
+### 3.2 Coder
+
+- rANS (range asymmetric numeral system) coder against the model's next-token distribution.
+- Per-chunk entropy probe at encode time: if the model prior loses to zstd (already-compressed data, ciphertext, random bytes), the chunk falls back to codec 0. Decided per chunk, recorded in chunk metadata.
+
+### 3.3 Expected Performance (honest numbers)
+
+| Data | vs zip/gzip | Basis |
+|---|---|---|
+| English text | ~5–10× smaller | LLM arithmetic coding reaches ~0.4 bits/byte vs gzip's ~2.6 |
+| Source code | ~5–10× smaller | Same mechanism; code is highly predictable |
+| Already-compressed / random | no gain | Information theory; zstd fallback |
+| Camera RAW (lossless) | ~2–3× over existing lossless codecs | Sensor noise dominates and is incompressible |
+
+**Measured (2026-07-06, gpt2-124M float32, RTX 4000, hash-verified round trip):**
+
+| Corpus | Raw | LLM-AC | bits/byte | Best classical | LLM ratio |
+|---|---|---|---|---|---|
+| v1.md (prose) | 11,987 B | 1,185 B | **0.79** | xz 1,848 B (6.49×) | **10.12×** ✓ |
+| src_corpus.txt (code) | 64,027 B | 10,832 B | **1.35** | xz 14,156 B (4.52×) | **5.91×** ✓ |
+
+Base gpt2 already clears the 5–10× claim on prose and beats xz on code despite not being code-trained. Roadmap item 1 (credibility gate) is passed.
+
+Decode speed: **MB/s (GPU forward pass), not GB/s.** HALO trades decode compute for size. This is the correct trade for archival, datasets, cold storage, and slow links — and the wrong trade for "unzip now on a potato."
+
+---
+
+## 4. Layer 2 — Fidelity Ladder (media)
+
+A truncatable pyramid. Chop the file at any layer boundary; it still decodes.
+
+| Level | Contents | Guarantee |
+|---|---|---|
+| L0 | Semantic latent: diffusion latent + seed + conditioning | Perceptually plausible reconstruction (~1000:1 class ratios). **Generative — labeled as such.** |
+| L1–L3 | Residual pyramids coded against the reconstruction below; each layer roughly halves error | Bounded perceptual error (e.g., LPIPS threshold declared in contract) |
+| L4 | Exact residual | Bit-exact lossless, hash-verified |
+
+- One archive serves thumbnail, preview, streaming, and archival from the same bytes.
+- **Every L0-only reconstruction carries a mandatory honesty label** (`reconstructed: true`, confidence, allowed-deviation class) and a perceptual-hash verification record. The format cannot silently substitute a plausible fake for an original.
+- Generative-only storage (AURA's "Mode 3": store a description, regenerate the asset) is permitted as a profile but is classified as **generation, not compression** — the contract must declare `original: unrecoverable`.
+
+---
+
+## 5. Layer 3 — Holograp
+
+# Search Without Extraction Demo
+
+Existing CLI command: `build/cmake-native/halo_cli search ARCHIVE QUERY --limit N`.
+
+Corpus: `benchmarks/corpora/search-demo` (395 raw bytes, 4 files).
+Archive: `benchmarks/search-demo.halo` (11968 bytes).
+Pack wall time: 0.7184s.
+
+Implementation note: `search_archive()` reads archive metadata/trailing token index via `read_metadata()` and does not decode chunk payloads; extraction baseline unpacks all files first.
+
+| query | halo search seconds | top result | matched terms | extract+scan baseline seconds |
+|---|---:|---|---|---:|
+| `checkpoint recovery` | 0.0715 | `docs/checkpoint.md` | ['checkpoint', 'recovery'] | 0.1998 |
+| `AES GCM` | 0.0763 | `README.md` | ['aes', 'gcm'] | 0.1994 |
+| `model hash mismatch` | 0.0715 | `src/model.cpp` | ['model', 'hash', 'mismatch'] | 0.1992 |
+
+## Raw search outputs
+
+### `checkpoint recovery`
+```json
+[
+  {
+    "matched_terms": [
+      "checkpoint",
+      "recovery"
+    ],
+    "path": "docs/checkpoint.md",
+    "score": 3,
+    "sha256": "a9bc9d0e4ce875808b827fa863a10c7ecc878ebdc9fdcfbe5278e2d7469b13d0",
+    "size": 111
+  },
+  {
+    "matched_terms": [
+      "checkpoint",
+      "recovery"
+    ],
+    "path": "README.md",
+    "score": 2,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  }
+]
+```
+### `AES GCM`
+```json
+[
+  {
+    "matched_terms": [
+      "aes",
+      "gcm"
+    ],
+    "path": "README.md",
+    "score": 2,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  },
+  {
+    "matched_terms": [
+      "aes",
+      "gcm"
+    ],
+    "path": "docs/crypto.md",
+    "score": 2,
+    "sha256": "7493e5a5ff41fbeaa94f0b8aa1245967d0696b943fbda673ca2c63ee9b2c5df2",
+    "size": 86
+  }
+]
+```
+### `model hash mismatch`
+```json
+[
+  {
+    "matched_terms": [
+      "model",
+      "hash",
+      "mismatch"
+    ],
+    "path": "src/model.cpp",
+    "score": 4,
+    "sha256": "9ad86eeb153f0dc7b697ad2eaf3c8deb2f1937453938aa40043f5ef025615a40",
+    "size": 95
+  },
+  {
+    "matched_terms": [
+      "model",
+      "hash",
+      "mismatch"
+    ],
+    "path": "README.md",
+    "score": 3,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  }
+]
+```
+
+
+{
+  "date": "2026-07-08",
+  "corpus": "build/bench-docs-marketing/docs-json-corpus",
+  "raw_bytes": 3233189,
+  "file_count": 89,
+  "artifacts_dir": "build/bench-docs-marketing/archives and build/b4-struct-refresh-*",
+  "progress": "5/5 compression steps completed; 7z skipped because no binary is installed",
+  "results": [
+    {
+      "tool": "zip -9 -r",
+      "command": "zip -9 -r -q build/bench-docs-marketing/archives/docs-json-corpus.zip docs-json-corpus",
+      "bytes": 814357,
+      "raw_ratio": 3.970235412724395,
+      "seconds": 0.137
+    },
+    {
+      "tool": "tar | zstd -19",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | zstd -19 -q -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.zst",
+      "bytes": 213001,
+      "raw_ratio": 15.17921981586941,
+      "seconds": 1.071
+    },
+    {
+      "tool": "tar | xz -9",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | xz -9 -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.xz",
+      "bytes": 208688,
+      "raw_ratio": 15.49293203250786,
+      "seconds": 0.522
+    },
+    {
+      "tool": "7z a -mx=9",
+      "command": "7z a -mx=9 docs-json-corpus.7z docs-json-corpus",
+      "bytes": null,
+      "raw_ratio": null,
+      "seconds": null,
+      "skipped": "no 7z/7zz/7za on PATH"
+    },
+    {
+      "tool": "halo pack no-llm",
+      "command": "build/cmake-native/halo_cli pack SOURCE OUT.halo --codec raw",
+      "bytes": 3290223,
+      "raw_ratio": 0.9826656126347667,
+      "seconds": 79.005,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 94,
+      "codec_histogram": {
+        "deflate": 94
+      }
+    },
+    {
+      "tool": "halo native zstd/no-index",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd.halo --no-context",
+      "bytes": 805079,
+      "raw_ratio": 4.016983426321293,
+      "seconds": 0.1145361509998329,
+      "verify_ok": true,
+      "files": 89,
+      "codec_histogram": {
+        "zstd": 89
+      }
+    },
+    {
+      "tool": "halo native zstd/indexed",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo --no-context --index",
+      "bytes": 1072232,
+      "raw_ratio": 3.0153819322683897,
+      "seconds": 1.83,
+      "verify_ok": true,
+      "files": 89,
+      "query": {
+        "command": "build/halo_container_cli query build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 18741,
+        "bytes_consulted_ratio": 0.017478493460370517
+      }
+    },
+    {
+      "tool": "halo structural solid/no-index",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-v4/docs.halo",
+      "bytes": 208376,
+      "raw_ratio": 15.51612949667908,
+      "seconds": 3.75,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "codec_histogram": {
+        "xz": 1,
+        "jsonl-column-lzma": 1
+      },
+      "payload_bytes": 201788,
+      "metadata_footer_bytes": 6524
+    },
+    {
+      "tool": "halo structural solid/indexed",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-index-v2/docs-indexed.halo --index",
+      "bytes": 251192,
+      "raw_ratio": 12.871385235198574,
+      "seconds": 5.28,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "index_budget": {
+        "payload_bytes": 201788,
+        "budget_bytes": 60536,
+        "stored_bytes": 9826,
+        "within_budget": true,
+        "removed_terms": 6000,
+        "remaining_terms": 1196
+      },
+      "query": {
+        "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 3177,
+        "bytes_consulted_ratio": 0.012647695786490016
+      }
+    }
+  ],
+  "search_demo": {
+    "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+    "seconds_wall_observed": null,
+    "top_results": 5,
+    "extraction_needed": false,
+    "bytes_consulted": 3177,
+    "bytes_consulted_ratio": 0.012647695786490016
+  },
+  "verify_demo": {
+    "command": "build/cmake-native/halo_cli verify build/b4-struct-refresh-v4/docs.halo",
+    "ok": true,
+    "files": 89
+  },
+  "slow_link": {
+    "formula": "total = encode + transfer + decode; transfer uses decimal Mbps",
+    "methods": [
+      {
+        "method": "zip -9",
+        "bytes": 814357,
+        "encode_s": 0.13774652999965473,
+        "decode_s": 0.030907990999985487,
+        "total_s": {
+          "10Mbps": 0.8201401209996403,
+          "50Mbps": 0.29895164099964017,
+          "100Mbps": 0.2338030809996402
+        }
+      },
+      {
+        "method": "tar.zstd -19",
+        "bytes": 213001,
+        "encode_s": 0.9126248099999502,
+        "decode_s": 0.014264901000075042,
+        "total_s": {
+          "10Mbps": 1.0972905110000253,
+          "50Mbps": 0.9609698710000253,
+          "100Mbps": 0.9439297910000253
+        }
+      },
+      {
+        "method": "tar.xz -9",
+        "bytes": 208688,
+        "encode_s": 0.4659146929997951,
+        "decode_s": 0.03958646500017494,
+        "total_s": {
+          "10Mbps": 0.67245155799997,
+          "50Mbps": 0.5388912379999701,
+          "100Mbps": 0.5221961979999701
+        }
+      },
+      {
+        "method": "halo native zstd/no-index",
+        "bytes": 805079,
+        "encode_s": 0.11315681600011886,
+        "decode_s": 0.035500538000371305,
+        "total_s": {
+          "10Mbps": 0.7927205540004901,
+          "50Mbps": 0.27746999400049016
+
+- paragraph 0: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 1: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 2: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 3: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 4: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 5: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 6: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 7: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 8: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 9: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 10: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 11: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 12: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 13: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 14: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 15: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 16: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 17: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 18: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 19: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 20: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 21: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 22: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 23: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 24: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 25: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 26: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 27: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 28: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 29: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 30: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 31: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 32: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 33: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 34: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 35: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 36: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 37: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 38: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 39: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 40: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 41: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 42: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 43: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 44: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 45: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 46: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 47: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 48: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 49: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 50: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 51: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 52: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 53: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 54: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 55: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 56: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 57: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 58: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 59: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 60: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 61: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 62: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 63: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 64: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 65: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 66: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 67: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 68: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 69: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 70: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 71: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 72: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 73: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 74: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 75: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 76: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 77: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 78: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 79: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+# HALO docs shard 20
+
+# HALO: A Byte-Exact, Searchable Archive Format with Structural Solid Compression and Neural Arithmetic Coding
+
+Draft 1. Date: 2026-07-08.
+
+Authors: TBD.
+
+## Abstract
+
+HALO is a prototype archive format that attempts to combine three properties that are usually evaluated separately: byte-exact archival roundtrip, search without extraction, and payload compression competitive with strong solid classical compressors. The current v0.2 prototype uses a native container with verified payload hashes, an optional seekable lexical index, structural solid grouping for text-like files, columnar transforms for simple CSV and JSONL, native weight transforms for model artifacts, and an experimental LLM-assisted arithmetic coder.
+
+This draft reports the state of the implementation and the local benchmark evidence as of 2026-07-08. The strongest result is a narrow size win on a 3.23 MB docs/markdown/JSON corpus: HALO stores the corpus in 208,376 B, compared with 208,688 B for `tar.xz -9`, while preserving byte-exact unpack. With a search index, the same corpus is 251,192 B and answers a lexical query without extraction. On a 17.50 MB real dataset metadata corpus, HALO stores an indexed archive in 550,079 B, compared with 693,068 B for `tar.zstd -19` and 610,652 B for `tar.xz -9e`. The current prototype also proves recovery, integrity receipts, and sub-1% byte-read search on selective large-index queries.
+
+The headline compression claim is not yet proven. The B4 docs win is only 312 B over `tar.xz`, B3 versioned-source archives still need a real-corpus rerun after the whole-solid selector and compact manifest changes, the indexed B4 archive is larger than `tar.xz`, and the slow-link wall-clock benchmark loses because xz-backed structural solid encode/decode dominates runtime. LLM arithmetic coding shows promising size on bounded text slices but remains much too slow and misses the target entropy threshold at scale. This paper therefore presents HALO as a research prototype with several verified components, not as a finished archive format.
+
+Keywords: archival format, lossless compression, solid compression, searchable archives, neural compression, arithmetic coding, data integrity.
+
+## 1. Introduction
+
+General-purpose archive formats optimize for different points in the design space. `tar.xz` and solid `7z` optimize size by sharing context across files, but they do not provide native query over archived contents. Search systems provide retrieval, but they usually live beside archives rather than inside byte-exact containers. Neural compression systems can produce strong predictions on text, but they are often slow, model-dependent, or difficult to integrate into a portable archival contract.
+
+HALO explores a combined target:
+
+1. Store files byte-exactly.
+2. Verify archives without trusting generative reconstruction.
+3. Search selected content without full extraction.
+4. Use profile-aware compression for text, datasets, model weights, and structured records.
+5. Remain honest about overhead from metadata, indexes, recovery, model context, and contracts.
+
+The project benchmark bar is intentionally aggressive: real `.halo` archives should materially beat `tar.xz` or solid `7z`, unpack byte-exactly, and remain searchable without extraction. At the time of this draft, HALO has verified several subgoals but has not achieved the final headline.
+
+## 1.1 Baseline: What `tar.xz` Is Doing
+
+The `tar.xz` baseline is two systems composed in sequence. `tar` first serializes a directory tree into one byte stream with file headers and payloads. `xz` then compresses that single stream using XZ Utils, whose core compressor is based on the LZMA SDK and adapted for the `.xz` format. LZMA/LZMA2 is effective here because it uses a large sliding dictionary to find long repeated byte strings, encodes literals and match decisions with context models, and range-codes the resulting symbols. The practical result is that related files in a tar stream share compression context across file boundaries.
+
+HALO cannot beat that by chunking every file independently. The route that competes is to keep `tar.xz`'s useful property, long cross-file context, while removing or reducing costs that tar cannot avoid:
+
+1. Group related small files into solid payloads so dictionary matches cross file boundaries.
+2. Use structural transforms for data where the byte format has columns or records.
+3. Store only enough manifest information to reconstruct exact files.
+4. Keep the optional search index under an explicit payload-relative byte budget.
+
+## 2. Design Goals
+
+HALO is built around an exactness-first contract. A decoded archive must reproduce original bytes, not plausible regenerated content. The current implementation treats non-original previews, semantic routes, and model predictions as auxiliary data. They can help retrieval or compression, but they are never the data of record.
+
+The core goals are:
+
+| goal | current state |
+|---|---|
+| Byte-exact unpack | Implemented and verified in focused benchmarks |
+| Payload integrity | Per-payload SHA-256, decoded chunk SHA-256, file SHA-256, Merkle root |
+| Search without extraction | Implemented through MAN1 + HIDX2; selective big-query byte moat passes |
+| Solid compression | Implemented for zstd, lzma, structural JSONL, structural CSV, forced llm-ac text |
+| Dataset profile | Implemented and passes on a real local metadata corpus |
+| LLM compression | Implemented as HLN1/HLN2/HLN3, but still too slow and below target quality |
+| Recovery | Optional parity path implemented and verified on a focused corruption benchmark |
+| Final size headline | Not proven |
+
+## 3. Container Overview
+
+The v0.2 container layout is:
+
+```text
+[64 B HALO header][payload chunks + binary sections][metadata][16 B footer]
+```
+
+The header records the fixed magic, version, model hash field, profile flags, and metadata offset. The footer records metadata size and a footer magic. Metadata is JSON and should be zlib-compressed as `H
+
+# HALO — Holographic Archive with Learned Optimization
+
+**Version:** 0.1 draft
+**Status:** Design specification
+**One-liner:** An AI-native archive format that compresses residuals against a shared frozen foundation model, exposes a truncatable fidelity ladder, embe                        b4_docs_json_corpus/docs-json-corpus/markdown/doc-021.md                                            0000644 0000000 0000000 00000106750 00000000000 020300  0                                                                                                    ustar                                                                                                                                                                                                                                                          # HALO docs shard 21
+
+# HALO: A Byte-Exact, Searchable Archive Format with Structural Solid Compression and Neural Arithmetic Coding
+
+Draft 1. Date: 2026-07-08.
+
+Authors: TBD.
+
+## Abstract
+
+HALO is a prototype archive format that attempts to combine three properties that are usually evaluated separately: byte-exact archival roundtrip, search without extraction, and payload compression competitive with strong solid classical compressors. The current v0.2 prototype uses a native container with verified payload hashes, an optional seekable lexical index, structural solid grouping for text-like files, columnar transforms for simple CSV and JSONL, native weight transforms for model artifacts, and an experimental LLM-assisted arithmetic coder.
+
+This draft reports the state of the implementation and the local benchmark evidence as of 2026-07-08. The strongest result is a narrow size win on a 3.23 MB docs/markdown/JSON corpus: HALO stores the corpus in 208,376 B, compared with 208,688 B for `tar.xz -9`, while preserving byte-exact unpack. With a search index, the same corpus is 251,192 B and answers a lexical query without extraction. On a 17.50 MB real dataset metadata corpus, HALO stores an indexed archive in 550,079 B, compared with 693,068 B for `tar.zstd -19` and 610,652 B for `tar.xz -9e`. The current prototype also proves recovery, integrity receipts, and sub-1% byte-read search on selective large-index queries.
+
+The headline compression claim is not yet proven. The B4 docs win is only 312 B over `tar.xz`, B3 versioned-source archives still need a real-corpus rerun after the whole-solid selector and compact manifest changes, the indexed B4 archive is larger than `tar.xz`, and the slow-link wall-clock benchmark loses because xz-backed structural solid encode/decode dominates runtime. LLM arithmetic coding shows promising size on bounded text slices but remains much too slow and misses the target entropy threshold at scale. This paper therefore presents HALO as a research prototype with several verified components, not as a finished archive format.
+
+Keywords: archival format, lossless compression, solid compression, searchable archives, neural compression, arithmetic coding, data integrity.
+
+## 1. Introduction
+
+General-purpose archive formats optimize for different points in the design space. `tar.xz` and solid `7z` optimize size by sharing context across files, but they do not provide native query over archived contents. Search systems provide retrieval, but they usually live beside archives rather than inside byte-exact containers. Neural compression systems can produce strong predictions on text, but they are often slow, model-dependent, or difficult to integrate into a portable archival contract.
+
+HALO explores a combined target:
+
+1. Store files byte-exactly.
+2. Verify archives without trusting generative reconstruction.
+3. Search selected content without full extraction.
+4. Use profile-aware compression for text, datasets, model weights, and structured records.
+5. Remain honest about overhead from metadata, indexes, recovery, model context, and contracts.
+
+The project benchmark bar is intentionally aggressive: real `.halo` archives should materially beat `tar.xz` or solid `7z`, unpack byte-exactly, and remain searchable without extraction. At the time of this draft, HALO has verified several subgoals but has not achieved the final headline.
+
+## 1.1 Baseline: What `tar.xz` Is Doing
+
+The `tar.xz` baseline is two systems composed in sequence. `tar` first serializes a directory tree into one byte stream with file headers and payloads. `xz` then compresses that single stream using XZ Utils, whose core compressor is based on the LZMA SDK and adapted for the `.xz` format. LZMA/LZMA2 is effective here because it uses a large sliding dictionary to find long repeated byte strings, encodes literals and match decisions with context models, and range-codes the resulting symbols. The practical result is that related files in a tar stream share compression context across file boundaries.
+
+HALO cannot beat that by chunking every file independently. The route that competes is to keep `tar.xz`'s useful property, long cross-file context, while removing or reducing costs that tar cannot avoid:
+
+1. Group related small files into solid payloads so dictionary matches cross file boundaries.
+2. Use structural transforms for data where the byte format has columns or records.
+3. Store only enough manifest information to reconstruct exact files.
+4. Keep the optional search index under an explicit payload-relative byte budget.
+
+## 2. Design Goals
+
+HALO is built around an exactness-first contract. A decoded archive must reproduce original bytes, not plausible regenerated content. The current implementation treats non-original previews, semantic routes, and model predictions as auxiliary data. They can help retrieval or compression, but they are never the data of record.
+
+The core goals are:
+
+| goal | current state |
+|---|---|
+| Byte-exact unpack | Implemented and verified in focused benchmarks |
+| Payload integrity | Per-payload SHA-256, decoded chunk SHA-256, file SHA-256, Merkle root |
+| Search without extraction | Implemented through MAN1 + HIDX2; selective big-query byte moat passes |
+| Solid compression | Implemented for zstd, lzma, structural JSONL, structural CSV, forced llm-ac text |
+| Dataset profile | Implemented and passes on a real local metadata corpus |
+| LLM compression | Implemented as HLN1/HLN2/HLN3, but still too slow and below target quality |
+| Recovery | Optional parity path implemented and verified on a focused corruption benchmark |
+| Final size headline | Not proven |
+
+## 3. Container Overview
+
+The v0.2 container layout is:
+
+```text
+[64 B HALO header][payload chunks + binary sections][metadata][16 B footer]
+```
+
+The header records the fixed magic, version, model hash field, profile flags, and metadata offset. The footer records metadata size and a footer magic. Metadata is JSON and should be zlib-compressed as `H
+
+# HALO — Holographic Archive with Learned Optimization
+
+**Version:** 0.1 draft
+**Status:** Design specification
+**One-liner:** An AI-native archive format that compresses residuals against a shared frozen foundation model, exposes a truncatable fidelity ladder, embeds a queryable holographic index, and declares its fidelity guarantees as machine-verifiable contracts.
+
+---
+
+## 1. Design Principles
+
+1. **Compression is prediction.** The entropy coder codes residuals against a frozen model's probability distribution, not against a dictionary built from the file itself.
+2. **One container, many profiles.** No format-family fragmentation (`.datagrove`, `.mindpack`, etc.). One container, profile flags in the header.
+3. **Fidelity is a dial, declared as a contract.** Never a silent lossy/lossless binary. Every archive carries a machine-verifiable statement of what it guarantees.
+4. **Honesty labels on everything generative.** A reconstruction is never presented as an original without verification metadata. No hallucination-with-a-checksum sold as lossless.
+5. **Physics is respected.** Random/high-entropy data is not compressible. Neural decode is slower than zstd, not faster. Claims in this spec are bounded by information theory, not marketing.
+
+---
+
+## 2. Container Layout
+
+```text
+HALO Container
+├── Header
+│   ├── magic bytes ("HALO"), format version
+│   ├── model hash (SHA-256 of quantized reference model)
+│   ├── inference spec version (integer-op level)
+│   ├── profile flags
+│   └── block map offset
+├── Contract Block            ← §7
+├── Manifest
+│   ├── file tree, MIME/modality tags
+│   ├── timestamps, permissions, provenance
+│   └── per-file: codec layer, fidelity level, chunk refs
+├── Chunk Store
+│   ├── content-addressed chunks (CDC, ~64KB–1MB)
+│   ├── per-chunk: modality tag, codec id, fidelity level
+│   ├── parity/recovery chunks (Reed–Solomon)
+│   └── encrypted chunks (AES-256-GCM, per-chunk keys)
+├── Cross-Modal Context Block  ← §6
+├── Trailing Index             ← §5
+│   ├── hypervector store (HRR bundle per directory/file)
+│   ├── coarse embedding table (chunk → embedding)
+│   └── full-text index (optional)
+└── Integrity
+    ├── Merkle tree over chunks
+    ├── signatures
+    └── contract verification receipts
+```
+
+- **Content addressing:** every chunk keyed by hash → exact dedup across the entire archive for free. Content-defined chunking (FastCDC-style) so insertions don't shift all boundaries.
+- **Trailing index is mmap-able:** search a cold archive by reading only the tail.
+- **Escape hatches everywhere:** any chunk may be coded with plain zstd (codec id 0) when the neural prior loses.
+
+---
+
+## 3. Layer 1 — Neural Entropy Coding (text, code, structured data)
+
+The engine. This is where the ratios come from.
+
+### 3.1 Reference Model
+
+- Frozen ~1–3B parameter model, int8 quantized, pinned by SHA-256 in the header.
+- **Deterministic integer-only inference spec.** Bit-exact decode across hardware is non-negotiable — the spec defines inference at the integer op level (the way JPEG defined the DCT), not "run llama.cpp and pray." Float nondeterminism is the single biggest engineering risk in this format.
+- Fallback tier: a ~100M model profile for CPU-only decode at worse ratios.
+- Model weights are a shared system dependency (~1GB), installed once, referenced by hash by every archive.
+
+### 3.2 Coder
+
+- rANS (range asymmetric numeral system) coder against the model's next-token distribution.
+- Per-chunk entropy probe at encode time: if the model prior loses to zstd (already-compressed data, ciphertext, random bytes), the chunk falls back to codec 0. Decided per chunk, recorded in chunk metadata.
+
+### 3.3 Expected Performance (honest numbers)
+
+| Data | vs zip/gzip | Basis |
+|---|---|---|
+| English text | ~5–10× smaller | LLM arithmetic coding reaches ~0.4 bits/byte vs gzip's ~2.6 |
+| Source code | ~5–10× smaller | Same mechanism; code is highly predictable |
+| Already-compressed / random | no gain | Information theory; zstd fallback |
+| Camera RAW (lossless) | ~2–3× over existing lossless codecs | Sensor noise dominates and is incompressible |
+
+**Measured (2026-07-06, gpt2-124M float32, RTX 4000, hash-verified round trip):**
+
+| Corpus | Raw | LLM-AC | bits/byte | Best classical | LLM ratio |
+|---|---|---|---|---|---|
+| v1.md (prose) | 11,987 B | 1,185 B | **0.79** | xz 1,848 B (6.49×) | **10.12×** ✓ |
+| src_corpus.txt (code) | 64,027 B | 10,832 B | **1.35** | xz 14,156 B (4.52×) | **5.91×** ✓ |
+
+Base gpt2 already clears the 5–10× claim on prose and beats xz on code despite not being code-trained. Roadmap item 1 (credibility gate) is passed.
+
+Decode speed: **MB/s (GPU forward pass), not GB/s.** HALO trades decode compute for size. This is the correct trade for archival, datasets, cold storage, and slow links — and the wrong trade for "unzip now on a potato."
+
+---
+
+## 4. Layer 2 — Fidelity Ladder (media)
+
+A truncatable pyramid. Chop the file at any layer boundary; it still decodes.
+
+| Level | Contents | Guarantee |
+|---|---|---|
+| L0 | Semantic latent: diffusion latent + seed + conditioning | Perceptually plausible reconstruction (~1000:1 class ratios). **Generative — labeled as such.** |
+| L1–L3 | Residual pyramids coded against the reconstruction below; each layer roughly halves error | Bounded perceptual error (e.g., LPIPS threshold declared in contract) |
+| L4 | Exact residual | Bit-exact lossless, hash-verified |
+
+- One archive serves thumbnail, preview, streaming, and archival from the same bytes.
+- **Every L0-only reconstruction carries a mandatory honesty label** (`reconstructed: true`, confidence, allowed-deviation class) and a perceptual-hash verification record. The format cannot silently substitute a plausible fake for an original.
+- Generative-only storage (AURA's "Mode 3": store a description, regenerate the asset) is permitted as a profile but is classified as **generation, not compression** — the contract must declare `original: unrecoverable`.
+
+---
+
+## 5. Layer 3 — Holograp
+
+# Search Without Extraction Demo
+
+Existing CLI command: `build/cmake-native/halo_cli search ARCHIVE QUERY --limit N`.
+
+Corpus: `benchmarks/corpora/search-demo` (395 raw bytes, 4 files).
+Archive: `benchmarks/search-demo.halo` (11968 bytes).
+Pack wall time: 0.7184s.
+
+Implementation note: `search_archive()` reads archive metadata/trailing token index via `read_metadata()` and does not decode chunk payloads; extraction baseline unpacks all files first.
+
+| query | halo search seconds | top result | matched terms | extract+scan baseline seconds |
+|---|---:|---|---|---:|
+| `checkpoint recovery` | 0.0715 | `docs/checkpoint.md` | ['checkpoint', 'recovery'] | 0.1998 |
+| `AES GCM` | 0.0763 | `README.md` | ['aes', 'gcm'] | 0.1994 |
+| `model hash mismatch` | 0.0715 | `src/model.cpp` | ['model', 'hash', 'mismatch'] | 0.1992 |
+
+## Raw search outputs
+
+### `checkpoint recovery`
+```json
+[
+  {
+    "matched_terms": [
+      "checkpoint",
+      "recovery"
+    ],
+    "path": "docs/checkpoint.md",
+    "score": 3,
+    "sha256": "a9bc9d0e4ce875808b827fa863a10c7ecc878ebdc9fdcfbe5278e2d7469b13d0",
+    "size": 111
+  },
+  {
+    "matched_terms": [
+      "checkpoint",
+      "recovery"
+    ],
+    "path": "README.md",
+    "score": 2,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  }
+]
+```
+### `AES GCM`
+```json
+[
+  {
+    "matched_terms": [
+      "aes",
+      "gcm"
+    ],
+    "path": "README.md",
+    "score": 2,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  },
+  {
+    "matched_terms": [
+      "aes",
+      "gcm"
+    ],
+    "path": "docs/crypto.md",
+    "score": 2,
+    "sha256": "7493e5a5ff41fbeaa94f0b8aa1245967d0696b943fbda673ca2c63ee9b2c5df2",
+    "size": 86
+  }
+]
+```
+### `model hash mismatch`
+```json
+[
+  {
+    "matched_terms": [
+      "model",
+      "hash",
+      "mismatch"
+    ],
+    "path": "src/model.cpp",
+    "score": 4,
+    "sha256": "9ad86eeb153f0dc7b697ad2eaf3c8deb2f1937453938aa40043f5ef025615a40",
+    "size": 95
+  },
+  {
+    "matched_terms": [
+      "model",
+      "hash",
+      "mismatch"
+    ],
+    "path": "README.md",
+    "score": 3,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  }
+]
+```
+
+
+{
+  "date": "2026-07-08",
+  "corpus": "build/bench-docs-marketing/docs-json-corpus",
+  "raw_bytes": 3233189,
+  "file_count": 89,
+  "artifacts_dir": "build/bench-docs-marketing/archives and build/b4-struct-refresh-*",
+  "progress": "5/5 compression steps completed; 7z skipped because no binary is installed",
+  "results": [
+    {
+      "tool": "zip -9 -r",
+      "command": "zip -9 -r -q build/bench-docs-marketing/archives/docs-json-corpus.zip docs-json-corpus",
+      "bytes": 814357,
+      "raw_ratio": 3.970235412724395,
+      "seconds": 0.137
+    },
+    {
+      "tool": "tar | zstd -19",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | zstd -19 -q -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.zst",
+      "bytes": 213001,
+      "raw_ratio": 15.17921981586941,
+      "seconds": 1.071
+    },
+    {
+      "tool": "tar | xz -9",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | xz -9 -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.xz",
+      "bytes": 208688,
+      "raw_ratio": 15.49293203250786,
+      "seconds": 0.522
+    },
+    {
+      "tool": "7z a -mx=9",
+      "command": "7z a -mx=9 docs-json-corpus.7z docs-json-corpus",
+      "bytes": null,
+      "raw_ratio": null,
+      "seconds": null,
+      "skipped": "no 7z/7zz/7za on PATH"
+    },
+    {
+      "tool": "halo pack no-llm",
+      "command": "build/cmake-native/halo_cli pack SOURCE OUT.halo --codec raw",
+      "bytes": 3290223,
+      "raw_ratio": 0.9826656126347667,
+      "seconds": 79.005,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 94,
+      "codec_histogram": {
+        "deflate": 94
+      }
+    },
+    {
+      "tool": "halo native zstd/no-index",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd.halo --no-context",
+      "bytes": 805079,
+      "raw_ratio": 4.016983426321293,
+      "seconds": 0.1145361509998329,
+      "verify_ok": true,
+      "files": 89,
+      "codec_histogram": {
+        "zstd": 89
+      }
+    },
+    {
+      "tool": "halo native zstd/indexed",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo --no-context --index",
+      "bytes": 1072232,
+      "raw_ratio": 3.0153819322683897,
+      "seconds": 1.83,
+      "verify_ok": true,
+      "files": 89,
+      "query": {
+        "command": "build/halo_container_cli query build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 18741,
+        "bytes_consulted_ratio": 0.017478493460370517
+      }
+    },
+    {
+      "tool": "halo structural solid/no-index",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-v4/docs.halo",
+      "bytes": 208376,
+      "raw_ratio": 15.51612949667908,
+      "seconds": 3.75,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "codec_histogram": {
+        "xz": 1,
+        "jsonl-column-lzma": 1
+      },
+      "payload_bytes": 201788,
+      "metadata_footer_bytes": 6524
+    },
+    {
+      "tool": "halo structural solid/indexed",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-index-v2/docs-indexed.halo --index",
+      "bytes": 251192,
+      "raw_ratio": 12.871385235198574,
+      "seconds": 5.28,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "index_budget": {
+        "payload_bytes": 201788,
+        "budget_bytes": 60536,
+        "stored_bytes": 9826,
+        "within_budget": true,
+        "removed_terms": 6000,
+        "remaining_terms": 1196
+      },
+      "query": {
+        "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 3177,
+        "bytes_consulted_ratio": 0.012647695786490016
+      }
+    }
+  ],
+  "search_demo": {
+    "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+    "seconds_wall_observed": null,
+    "top_results": 5,
+    "extraction_needed": false,
+    "bytes_consulted": 3177,
+    "bytes_consulted_ratio": 0.012647695786490016
+  },
+  "verify_demo": {
+    "command": "build/cmake-native/halo_cli verify build/b4-struct-refresh-v4/docs.halo",
+    "ok": true,
+    "files": 89
+  },
+  "slow_link": {
+    "formula": "total = encode + transfer + decode; transfer uses decimal Mbps",
+    "methods": [
+      {
+        "method": "zip -9",
+        "bytes": 814357,
+        "encode_s": 0.13774652999965473,
+        "decode_s": 0.030907990999985487,
+        "total_s": {
+          "10Mbps": 0.8201401209996403,
+          "50Mbps": 0.29895164099964017,
+          "100Mbps": 0.2338030809996402
+        }
+      },
+      {
+        "method": "tar.zstd -19",
+        "bytes": 213001,
+        "encode_s": 0.9126248099999502,
+        "decode_s": 0.014264901000075042,
+        "total_s": {
+          "10Mbps": 1.0972905110000253,
+          "50Mbps": 0.9609698710000253,
+          "100Mbps": 0.9439297910000253
+        }
+      },
+      {
+        "method": "tar.xz -9",
+        "bytes": 208688,
+        "encode_s": 0.4659146929997951,
+        "decode_s": 0.03958646500017494,
+        "total_s": {
+          "10Mbps": 0.67245155799997,
+          "50Mbps": 0.5388912379999701,
+          "100Mbps": 0.5221961979999701
+        }
+      },
+      {
+        "method": "halo native zstd/no-index",
+        "bytes": 805079,
+        "encode_s": 0.11315681600011886,
+        "decode_s": 0.035500538000371305,
+        "total_s": {
+          "10Mbps": 0.7927205540004901,
+          "50Mbps": 0.27746999400049016
+
+- paragraph 0: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 1: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 2: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 3: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 4: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 5: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 6: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 7: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 8: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 9: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 10: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 11: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 12: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 13: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 14: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 15: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 16: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 17: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 18: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 19: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 20: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 21: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 22: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 23: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 24: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 25: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 26: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 27: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 28: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 29: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 30: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 31: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 32: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 33: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 34: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 35: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 36: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 37: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 38: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 39: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 40: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 41: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 42: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 43: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 44: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 45: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 46: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 47: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 48: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 49: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 50: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 51: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 52: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 53: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 54: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 55: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 56: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 57: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 58: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 59: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 60: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 61: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 62: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 63: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 64: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 65: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 66: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 67: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 68: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 69: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 70: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 71: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 72: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 73: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 74: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 75: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 76: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 77: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 78: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 79: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+# HALO docs shard 21
+
+# HALO: A Byte-Exact, Searchable Archive Format with Structural Solid Compression and Neural Arithmetic Coding
+
+Draft 1. Date: 2026-07-08.
+
+Authors: TBD.
+
+## Abstract
+
+HALO is a prototype archive format that attempts to combine three properties that are usually evaluated separately: byte-exact archival roundtrip, search without extraction, and payload compression competitive with strong solid classical compressors. The current v0.2 prototype uses a native container with verified payload hashes, an optional seekable lexical index, structural solid grouping for text-like files, columnar transforms for simple CSV and JSONL, native weight transforms for model artifacts, and an experimental LLM-assisted arithmetic coder.
+
+This draft reports the state of the implementation and the local benchmark evidence as of 2026-07-08. The strongest result is a narrow size win on a 3.23 MB docs/markdown/JSON corpus: HALO stores the corpus in 208,376 B, compared with 208,688 B for `tar.xz -9`, while preserving byte-exact unpack. With a search index, the same corpus is 251,192 B and answers a lexical query without extraction. On a 17.50 MB real dataset metadata corpus, HALO stores an indexed archive in 550,079 B, compared with 693,068 B for `tar.zstd -19` and 610,652 B for `tar.xz -9e`. The current prototype also proves recovery, integrity receipts, and sub-1% byte-read search on selective large-index queries.
+
+The headline compression claim is not yet proven. The B4 docs win is only 312 B over `tar.xz`, B3 versioned-source archives still need a real-corpus rerun after the whole-solid selector and compact manifest changes, the indexed B4 archive is larger than `tar.xz`, and the slow-link wall-clock benchmark loses because xz-backed structural solid encode/decode dominates runtime. LLM arithmetic coding shows promising size on bounded text slices but remains much too slow and misses the target entropy threshold at scale. This paper therefore presents HALO as a research prototype with several verified components, not as a finished archive format.
+
+Keywords: archival format, lossless compression, solid compression, searchable archives, neural compression, arithmetic coding, data integrity.
+
+## 1. Introduction
+
+General-purpose archive formats optimize for different points in the design space. `tar.xz` and solid `7z` optimize size by sharing context across files, but they do not provide native query over archived contents. Search systems provide retrieval, but they usually live beside archives rather than inside byte-exact containers. Neural compression systems can produce strong predictions on text, but they are often slow, model-dependent, or difficult to integrate into a portable archival contract.
+
+HALO explores a combined target:
+
+1. Store files byte-exactly.
+2. Verify archives without trusting generative reconstruction.
+3. Search selected content without full extraction.
+4. Use profile-aware compression for text, datasets, model weights, and structured records.
+5. Remain honest about overhead from metadata, indexes, recovery, model context, and contracts.
+
+The project benchmark bar is intentionally aggressive: real `.halo` archives should materially beat `tar.xz` or solid `7z`, unpack byte-exactly, and remain searchable without extraction. At the time of this draft, HALO has verified several subgoals but has not achieved the final headline.
+
+## 1.1 Baseline: What `tar.xz` Is Doing
+
+The `tar.xz` baseline is two systems composed in sequence. `tar` first serializes a directory tree into one byte stream with file headers and payloads. `xz` then compresses that single stream using XZ Utils, whose core compressor is based on the LZMA SDK and adapted for the `.xz` format. LZMA/LZMA2 is effective here because it uses a large sliding dictionary to find long repeated byte strings, encodes literals and match decisions with context models, and range-codes the resulting symbols. The practical result is that related files in a tar stream share compression context across file boundaries.
+
+HALO cannot beat that by chunking every file independently. The route that competes is to keep `tar.xz`'s useful property, long cross-file context, while removing or reducing costs that tar cannot avoid:
+
+1. Group related small files into solid payloads so dictionary matches cross file boundaries.
+2. Use structural transforms for data where the byte format has columns or records.
+3. Store only enough manifest information to reconstruct exact files.
+4. Keep the optional search index under an explicit payload-relative byte budget.
+
+## 2. Design Goals
+
+HALO is built around an exactness-first contract. A decoded archive must reproduce original bytes, not plausible regenerated content. The current implementation treats non-original previews, semantic routes, and model predictions as auxiliary data. They can help retrieval or compression, but they are never the data of record.
+
+The core goals are:
+
+| goal | current state |
+|---|---|
+| Byte-exact unpack | Implemented and verified in focused benchmarks |
+| Payload integrity | Per-payload SHA-256, decoded chunk SHA-256, file SHA-256, Merkle root |
+| Search without extraction | Implemented through MAN1 + HIDX2; selective big-query byte moat passes |
+| Solid compression | Implemented for zstd, lzma, structural JSONL, structural CSV, forced llm-ac text |
+| Dataset profile | Implemented and passes on a real local metadata corpus |
+| LLM compression | Implemented as HLN1/HLN2/HLN3, but still too slow and below target quality |
+| Recovery | Optional parity path implemented and verified on a focused corruption benchmark |
+| Final size headline | Not proven |
+
+## 3. Container Overview
+
+The v0.2 container layout is:
+
+```text
+[64 B HALO header][payload chunks + binary sections][metadata][16 B footer]
+```
+
+The header records the fixed magic, version, model hash field, profile flags, and metadata offset. The footer records metadata size and a footer magic. Metadata is JSON and should be zlib-compressed as `H
+
+# HALO — Holographic Archive with Learned Optimization
+
+**Version:** 0.1 draft
+**Status:** Design specification
+**One-liner:** An AI-native archive format that compresses residuals against a shared frozen foundation model, exposes a truncatable fidelity ladder, embe                        b4_docs_json_corpus/docs-json-corpus/markdown/doc-022.md                                            0000644 0000000 0000000 00000106750 00000000000 020301  0                                                                                                    ustar                                                                                                                                                                                                                                                          # HALO docs shard 22
+
+# HALO: A Byte-Exact, Searchable Archive Format with Structural Solid Compression and Neural Arithmetic Coding
+
+Draft 1. Date: 2026-07-08.
+
+Authors: TBD.
+
+## Abstract
+
+HALO is a prototype archive format that attempts to combine three properties that are usually evaluated separately: byte-exact archival roundtrip, search without extraction, and payload compression competitive with strong solid classical compressors. The current v0.2 prototype uses a native container with verified payload hashes, an optional seekable lexical index, structural solid grouping for text-like files, columnar transforms for simple CSV and JSONL, native weight transforms for model artifacts, and an experimental LLM-assisted arithmetic coder.
+
+This draft reports the state of the implementation and the local benchmark evidence as of 2026-07-08. The strongest result is a narrow size win on a 3.23 MB docs/markdown/JSON corpus: HALO stores the corpus in 208,376 B, compared with 208,688 B for `tar.xz -9`, while preserving byte-exact unpack. With a search index, the same corpus is 251,192 B and answers a lexical query without extraction. On a 17.50 MB real dataset metadata corpus, HALO stores an indexed archive in 550,079 B, compared with 693,068 B for `tar.zstd -19` and 610,652 B for `tar.xz -9e`. The current prototype also proves recovery, integrity receipts, and sub-1% byte-read search on selective large-index queries.
+
+The headline compression claim is not yet proven. The B4 docs win is only 312 B over `tar.xz`, B3 versioned-source archives still need a real-corpus rerun after the whole-solid selector and compact manifest changes, the indexed B4 archive is larger than `tar.xz`, and the slow-link wall-clock benchmark loses because xz-backed structural solid encode/decode dominates runtime. LLM arithmetic coding shows promising size on bounded text slices but remains much too slow and misses the target entropy threshold at scale. This paper therefore presents HALO as a research prototype with several verified components, not as a finished archive format.
+
+Keywords: archival format, lossless compression, solid compression, searchable archives, neural compression, arithmetic coding, data integrity.
+
+## 1. Introduction
+
+General-purpose archive formats optimize for different points in the design space. `tar.xz` and solid `7z` optimize size by sharing context across files, but they do not provide native query over archived contents. Search systems provide retrieval, but they usually live beside archives rather than inside byte-exact containers. Neural compression systems can produce strong predictions on text, but they are often slow, model-dependent, or difficult to integrate into a portable archival contract.
+
+HALO explores a combined target:
+
+1. Store files byte-exactly.
+2. Verify archives without trusting generative reconstruction.
+3. Search selected content without full extraction.
+4. Use profile-aware compression for text, datasets, model weights, and structured records.
+5. Remain honest about overhead from metadata, indexes, recovery, model context, and contracts.
+
+The project benchmark bar is intentionally aggressive: real `.halo` archives should materially beat `tar.xz` or solid `7z`, unpack byte-exactly, and remain searchable without extraction. At the time of this draft, HALO has verified several subgoals but has not achieved the final headline.
+
+## 1.1 Baseline: What `tar.xz` Is Doing
+
+The `tar.xz` baseline is two systems composed in sequence. `tar` first serializes a directory tree into one byte stream with file headers and payloads. `xz` then compresses that single stream using XZ Utils, whose core compressor is based on the LZMA SDK and adapted for the `.xz` format. LZMA/LZMA2 is effective here because it uses a large sliding dictionary to find long repeated byte strings, encodes literals and match decisions with context models, and range-codes the resulting symbols. The practical result is that related files in a tar stream share compression context across file boundaries.
+
+HALO cannot beat that by chunking every file independently. The route that competes is to keep `tar.xz`'s useful property, long cross-file context, while removing or reducing costs that tar cannot avoid:
+
+1. Group related small files into solid payloads so dictionary matches cross file boundaries.
+2. Use structural transforms for data where the byte format has columns or records.
+3. Store only enough manifest information to reconstruct exact files.
+4. Keep the optional search index under an explicit payload-relative byte budget.
+
+## 2. Design Goals
+
+HALO is built around an exactness-first contract. A decoded archive must reproduce original bytes, not plausible regenerated content. The current implementation treats non-original previews, semantic routes, and model predictions as auxiliary data. They can help retrieval or compression, but they are never the data of record.
+
+The core goals are:
+
+| goal | current state |
+|---|---|
+| Byte-exact unpack | Implemented and verified in focused benchmarks |
+| Payload integrity | Per-payload SHA-256, decoded chunk SHA-256, file SHA-256, Merkle root |
+| Search without extraction | Implemented through MAN1 + HIDX2; selective big-query byte moat passes |
+| Solid compression | Implemented for zstd, lzma, structural JSONL, structural CSV, forced llm-ac text |
+| Dataset profile | Implemented and passes on a real local metadata corpus |
+| LLM compression | Implemented as HLN1/HLN2/HLN3, but still too slow and below target quality |
+| Recovery | Optional parity path implemented and verified on a focused corruption benchmark |
+| Final size headline | Not proven |
+
+## 3. Container Overview
+
+The v0.2 container layout is:
+
+```text
+[64 B HALO header][payload chunks + binary sections][metadata][16 B footer]
+```
+
+The header records the fixed magic, version, model hash field, profile flags, and metadata offset. The footer records metadata size and a footer magic. Metadata is JSON and should be zlib-compressed as `H
+
+# HALO — Holographic Archive with Learned Optimization
+
+**Version:** 0.1 draft
+**Status:** Design specification
+**One-liner:** An AI-native archive format that compresses residuals against a shared frozen foundation model, exposes a truncatable fidelity ladder, embeds a queryable holographic index, and declares its fidelity guarantees as machine-verifiable contracts.
+
+---
+
+## 1. Design Principles
+
+1. **Compression is prediction.** The entropy coder codes residuals against a frozen model's probability distribution, not against a dictionary built from the file itself.
+2. **One container, many profiles.** No format-family fragmentation (`.datagrove`, `.mindpack`, etc.). One container, profile flags in the header.
+3. **Fidelity is a dial, declared as a contract.** Never a silent lossy/lossless binary. Every archive carries a machine-verifiable statement of what it guarantees.
+4. **Honesty labels on everything generative.** A reconstruction is never presented as an original without verification metadata. No hallucination-with-a-checksum sold as lossless.
+5. **Physics is respected.** Random/high-entropy data is not compressible. Neural decode is slower than zstd, not faster. Claims in this spec are bounded by information theory, not marketing.
+
+---
+
+## 2. Container Layout
+
+```text
+HALO Container
+├── Header
+│   ├── magic bytes ("HALO"), format version
+│   ├── model hash (SHA-256 of quantized reference model)
+│   ├── inference spec version (integer-op level)
+│   ├── profile flags
+│   └── block map offset
+├── Contract Block            ← §7
+├── Manifest
+│   ├── file tree, MIME/modality tags
+│   ├── timestamps, permissions, provenance
+│   └── per-file: codec layer, fidelity level, chunk refs
+├── Chunk Store
+│   ├── content-addressed chunks (CDC, ~64KB–1MB)
+│   ├── per-chunk: modality tag, codec id, fidelity level
+│   ├── parity/recovery chunks (Reed–Solomon)
+│   └── encrypted chunks (AES-256-GCM, per-chunk keys)
+├── Cross-Modal Context Block  ← §6
+├── Trailing Index             ← §5
+│   ├── hypervector store (HRR bundle per directory/file)
+│   ├── coarse embedding table (chunk → embedding)
+│   └── full-text index (optional)
+└── Integrity
+    ├── Merkle tree over chunks
+    ├── signatures
+    └── contract verification receipts
+```
+
+- **Content addressing:** every chunk keyed by hash → exact dedup across the entire archive for free. Content-defined chunking (FastCDC-style) so insertions don't shift all boundaries.
+- **Trailing index is mmap-able:** search a cold archive by reading only the tail.
+- **Escape hatches everywhere:** any chunk may be coded with plain zstd (codec id 0) when the neural prior loses.
+
+---
+
+## 3. Layer 1 — Neural Entropy Coding (text, code, structured data)
+
+The engine. This is where the ratios come from.
+
+### 3.1 Reference Model
+
+- Frozen ~1–3B parameter model, int8 quantized, pinned by SHA-256 in the header.
+- **Deterministic integer-only inference spec.** Bit-exact decode across hardware is non-negotiable — the spec defines inference at the integer op level (the way JPEG defined the DCT), not "run llama.cpp and pray." Float nondeterminism is the single biggest engineering risk in this format.
+- Fallback tier: a ~100M model profile for CPU-only decode at worse ratios.
+- Model weights are a shared system dependency (~1GB), installed once, referenced by hash by every archive.
+
+### 3.2 Coder
+
+- rANS (range asymmetric numeral system) coder against the model's next-token distribution.
+- Per-chunk entropy probe at encode time: if the model prior loses to zstd (already-compressed data, ciphertext, random bytes), the chunk falls back to codec 0. Decided per chunk, recorded in chunk metadata.
+
+### 3.3 Expected Performance (honest numbers)
+
+| Data | vs zip/gzip | Basis |
+|---|---|---|
+| English text | ~5–10× smaller | LLM arithmetic coding reaches ~0.4 bits/byte vs gzip's ~2.6 |
+| Source code | ~5–10× smaller | Same mechanism; code is highly predictable |
+| Already-compressed / random | no gain | Information theory; zstd fallback |
+| Camera RAW (lossless) | ~2–3× over existing lossless codecs | Sensor noise dominates and is incompressible |
+
+**Measured (2026-07-06, gpt2-124M float32, RTX 4000, hash-verified round trip):**
+
+| Corpus | Raw | LLM-AC | bits/byte | Best classical | LLM ratio |
+|---|---|---|---|---|---|
+| v1.md (prose) | 11,987 B | 1,185 B | **0.79** | xz 1,848 B (6.49×) | **10.12×** ✓ |
+| src_corpus.txt (code) | 64,027 B | 10,832 B | **1.35** | xz 14,156 B (4.52×) | **5.91×** ✓ |
+
+Base gpt2 already clears the 5–10× claim on prose and beats xz on code despite not being code-trained. Roadmap item 1 (credibility gate) is passed.
+
+Decode speed: **MB/s (GPU forward pass), not GB/s.** HALO trades decode compute for size. This is the correct trade for archival, datasets, cold storage, and slow links — and the wrong trade for "unzip now on a potato."
+
+---
+
+## 4. Layer 2 — Fidelity Ladder (media)
+
+A truncatable pyramid. Chop the file at any layer boundary; it still decodes.
+
+| Level | Contents | Guarantee |
+|---|---|---|
+| L0 | Semantic latent: diffusion latent + seed + conditioning | Perceptually plausible reconstruction (~1000:1 class ratios). **Generative — labeled as such.** |
+| L1–L3 | Residual pyramids coded against the reconstruction below; each layer roughly halves error | Bounded perceptual error (e.g., LPIPS threshold declared in contract) |
+| L4 | Exact residual | Bit-exact lossless, hash-verified |
+
+- One archive serves thumbnail, preview, streaming, and archival from the same bytes.
+- **Every L0-only reconstruction carries a mandatory honesty label** (`reconstructed: true`, confidence, allowed-deviation class) and a perceptual-hash verification record. The format cannot silently substitute a plausible fake for an original.
+- Generative-only storage (AURA's "Mode 3": store a description, regenerate the asset) is permitted as a profile but is classified as **generation, not compression** — the contract must declare `original: unrecoverable`.
+
+---
+
+## 5. Layer 3 — Holograp
+
+# Search Without Extraction Demo
+
+Existing CLI command: `build/cmake-native/halo_cli search ARCHIVE QUERY --limit N`.
+
+Corpus: `benchmarks/corpora/search-demo` (395 raw bytes, 4 files).
+Archive: `benchmarks/search-demo.halo` (11968 bytes).
+Pack wall time: 0.7184s.
+
+Implementation note: `search_archive()` reads archive metadata/trailing token index via `read_metadata()` and does not decode chunk payloads; extraction baseline unpacks all files first.
+
+| query | halo search seconds | top result | matched terms | extract+scan baseline seconds |
+|---|---:|---|---|---:|
+| `checkpoint recovery` | 0.0715 | `docs/checkpoint.md` | ['checkpoint', 'recovery'] | 0.1998 |
+| `AES GCM` | 0.0763 | `README.md` | ['aes', 'gcm'] | 0.1994 |
+| `model hash mismatch` | 0.0715 | `src/model.cpp` | ['model', 'hash', 'mismatch'] | 0.1992 |
+
+## Raw search outputs
+
+### `checkpoint recovery`
+```json
+[
+  {
+    "matched_terms": [
+      "checkpoint",
+      "recovery"
+    ],
+    "path": "docs/checkpoint.md",
+    "score": 3,
+    "sha256": "a9bc9d0e4ce875808b827fa863a10c7ecc878ebdc9fdcfbe5278e2d7469b13d0",
+    "size": 111
+  },
+  {
+    "matched_terms": [
+      "checkpoint",
+      "recovery"
+    ],
+    "path": "README.md",
+    "score": 2,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  }
+]
+```
+### `AES GCM`
+```json
+[
+  {
+    "matched_terms": [
+      "aes",
+      "gcm"
+    ],
+    "path": "README.md",
+    "score": 2,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  },
+  {
+    "matched_terms": [
+      "aes",
+      "gcm"
+    ],
+    "path": "docs/crypto.md",
+    "score": 2,
+    "sha256": "7493e5a5ff41fbeaa94f0b8aa1245967d0696b943fbda673ca2c63ee9b2c5df2",
+    "size": 86
+  }
+]
+```
+### `model hash mismatch`
+```json
+[
+  {
+    "matched_terms": [
+      "model",
+      "hash",
+      "mismatch"
+    ],
+    "path": "src/model.cpp",
+    "score": 4,
+    "sha256": "9ad86eeb153f0dc7b697ad2eaf3c8deb2f1937453938aa40043f5ef025615a40",
+    "size": 95
+  },
+  {
+    "matched_terms": [
+      "model",
+      "hash",
+      "mismatch"
+    ],
+    "path": "README.md",
+    "score": 3,
+    "sha256": "44025fe810d56a1d593c4ba4cccf9ed03177694333603a0cc9a0e4ed428e0a85",
+    "size": 103
+  }
+]
+```
+
+
+{
+  "date": "2026-07-08",
+  "corpus": "build/bench-docs-marketing/docs-json-corpus",
+  "raw_bytes": 3233189,
+  "file_count": 89,
+  "artifacts_dir": "build/bench-docs-marketing/archives and build/b4-struct-refresh-*",
+  "progress": "5/5 compression steps completed; 7z skipped because no binary is installed",
+  "results": [
+    {
+      "tool": "zip -9 -r",
+      "command": "zip -9 -r -q build/bench-docs-marketing/archives/docs-json-corpus.zip docs-json-corpus",
+      "bytes": 814357,
+      "raw_ratio": 3.970235412724395,
+      "seconds": 0.137
+    },
+    {
+      "tool": "tar | zstd -19",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | zstd -19 -q -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.zst",
+      "bytes": 213001,
+      "raw_ratio": 15.17921981586941,
+      "seconds": 1.071
+    },
+    {
+      "tool": "tar | xz -9",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | xz -9 -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.xz",
+      "bytes": 208688,
+      "raw_ratio": 15.49293203250786,
+      "seconds": 0.522
+    },
+    {
+      "tool": "7z a -mx=9",
+      "command": "7z a -mx=9 docs-json-corpus.7z docs-json-corpus",
+      "bytes": null,
+      "raw_ratio": null,
+      "seconds": null,
+      "skipped": "no 7z/7zz/7za on PATH"
+    },
+    {
+      "tool": "halo pack no-llm",
+      "command": "build/cmake-native/halo_cli pack SOURCE OUT.halo --codec raw",
+      "bytes": 3290223,
+      "raw_ratio": 0.9826656126347667,
+      "seconds": 79.005,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 94,
+      "codec_histogram": {
+        "deflate": 94
+      }
+    },
+    {
+      "tool": "halo native zstd/no-index",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd.halo --no-context",
+      "bytes": 805079,
+      "raw_ratio": 4.016983426321293,
+      "seconds": 0.1145361509998329,
+      "verify_ok": true,
+      "files": 89,
+      "codec_histogram": {
+        "zstd": 89
+      }
+    },
+    {
+      "tool": "halo native zstd/indexed",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo --no-context --index",
+      "bytes": 1072232,
+      "raw_ratio": 3.0153819322683897,
+      "seconds": 1.83,
+      "verify_ok": true,
+      "files": 89,
+      "query": {
+        "command": "build/halo_container_cli query build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 18741,
+        "bytes_consulted_ratio": 0.017478493460370517
+      }
+    },
+    {
+      "tool": "halo structural solid/no-index",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-v4/docs.halo",
+      "bytes": 208376,
+      "raw_ratio": 15.51612949667908,
+      "seconds": 3.75,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "codec_histogram": {
+        "xz": 1,
+        "jsonl-column-lzma": 1
+      },
+      "payload_bytes": 201788,
+      "metadata_footer_bytes": 6524
+    },
+    {
+      "tool": "halo structural solid/indexed",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-index-v2/docs-indexed.halo --index",
+      "bytes": 251192,
+      "raw_ratio": 12.871385235198574,
+      "seconds": 5.28,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "index_budget": {
+        "payload_bytes": 201788,
+        "budget_bytes": 60536,
+        "stored_bytes": 9826,
+        "within_budget": true,
+        "removed_terms": 6000,
+        "remaining_terms": 1196
+      },
+      "query": {
+        "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 3177,
+        "bytes_consulted_ratio": 0.012647695786490016
+      }
+    }
+  ],
+  "search_demo": {
+    "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+    "seconds_wall_observed": null,
+    "top_results": 5,
+    "extraction_needed": false,
+    "bytes_consulted": 3177,
+    "bytes_consulted_ratio": 0.012647695786490016
+  },
+  "verify_demo": {
+    "command": "build/cmake-native/halo_cli verify build/b4-struct-refresh-v4/docs.halo",
+    "ok": true,
+    "files": 89
+  },
+  "slow_link": {
+    "formula": "total = encode + transfer + decode; transfer uses decimal Mbps",
+    "methods": [
+      {
+        "method": "zip -9",
+        "bytes": 814357,
+        "encode_s": 0.13774652999965473,
+        "decode_s": 0.030907990999985487,
+        "total_s": {
+          "10Mbps": 0.8201401209996403,
+          "50Mbps": 0.29895164099964017,
+          "100Mbps": 0.2338030809996402
+        }
+      },
+      {
+        "method": "tar.zstd -19",
+        "bytes": 213001,
+        "encode_s": 0.9126248099999502,
+        "decode_s": 0.014264901000075042,
+        "total_s": {
+          "10Mbps": 1.0972905110000253,
+          "50Mbps": 0.9609698710000253,
+          "100Mbps": 0.9439297910000253
+        }
+      },
+      {
+        "method": "tar.xz -9",
+        "bytes": 208688,
+        "encode_s": 0.4659146929997951,
+        "decode_s": 0.03958646500017494,
+        "total_s": {
+          "10Mbps": 0.67245155799997,
+          "50Mbps": 0.5388912379999701,
+          "100Mbps": 0.5221961979999701
+        }
+      },
+      {
+        "method": "halo native zstd/no-index",
+        "bytes": 805079,
+        "encode_s": 0.11315681600011886,
+        "decode_s": 0.035500538000371305,
+        "total_s": {
+          "10Mbps": 0.7927205540004901,
+          "50Mbps": 0.27746999400049016
+
+- paragraph 0: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 1: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 2: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 3: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 4: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 5: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 6: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 7: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 8: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 9: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 10: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 11: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 12: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 13: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 14: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 15: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 16: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 17: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 18: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 19: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 20: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 21: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 22: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 23: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 24: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 25: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 26: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 27: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 28: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 29: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 30: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 31: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 32: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 33: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 34: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 35: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 36: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 37: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 38: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 39: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 40: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 41: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 42: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 43: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 44: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 45: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 46: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 47: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 48: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 49: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 50: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 51: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 52: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 53: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 54: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 55: memory corruption query term; checkpoint recovery; compact manifest; solid archive; byte-exact unpack.
+- paragraph 56: memory corruption query term; checkpoint recovery; compact manifest;

@@ -1,0 +1,193 @@
+{
+  "best": {
+    "bytes": 99554828,
+    "details": {
+      "compressed_from_frame_bytes": 106063217,
+      "frame_bytes": 106063217,
+      "manifest_bytes": 608773,
+      "stream_count": 417,
+      "tensor_count": 272,
+      "types": [
+        "f32",
+        "q4_K",
+        "q5_0",
+        "q6_K",
+        "q8_0"
+      ]
+    },
+    "method": "gguf-quant-possplit+zstd",
+    "seconds": 28.998,
+    "verify": true
+  },
+  "date": "2026-07-06",
+  "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+  "modes": [
+    "type-solid",
+    "quant-split",
+    "quant-codepos",
+    "quant-possplit"
+  ],
+  "raw_bytes": 105454432,
+  "rows": [
+    {
+      "bytes": 101859690,
+      "details": {
+        "compressed_from_frame_bytes": 105492642,
+        "frame_bytes": 105492642,
+        "manifest_bytes": 38198,
+        "stream_count": 8,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "method": "gguf-type-solid+zstd",
+      "seconds": 29.094,
+      "verify": true
+    },
+    {
+      "bytes": 102111004,
+      "details": {
+        "compressed_from_frame_bytes": 105492642,
+        "frame_bytes": 105492642,
+        "manifest_bytes": 38198,
+        "stream_count": 8,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "method": "gguf-type-solid+xz",
+      "seconds": 46.537,
+      "verify": true
+    },
+    {
+      "bytes": 100266723,
+      "details": {
+        "compressed_from_frame_bytes": 105524649,
+        "frame_bytes": 105524649,
+        "manifest_bytes": 70205,
+        "stream_count": 19,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "method": "gguf-quant-split+zstd",
+      "seconds": 29.581,
+      "verify": true
+    },
+    {
+      "bytes": 100016836,
+      "details": {
+        "compressed_from_frame_bytes": 105524649,
+        "frame_bytes": 105524649,
+        "manifest_bytes": 70205,
+        "stream_count": 19,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "method": "gguf-quant-split+xz",
+      "seconds": 46.911,
+      "verify": true
+    },
+    {
+      "bytes": 99982700,
+      "details": {
+        "compressed_from_frame_bytes": 106021474,
+        "frame_bytes": 106021474,
+        "manifest_bytes": 567030,
+        "stream_count": 385,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "method": "gguf-quant-codepos+zstd",
+      "seconds": 29.83,
+      "verify": true
+    },
+    {
+      "bytes": 99853300,
+      "details": {
+        "compressed_from_frame_bytes": 106021474,
+        "frame_bytes": 106021474,
+        "manifest_bytes": 567030,
+        "stream_count": 385,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "method": "gguf-quant-codepos+xz",
+      "seconds": 47.593,
+      "verify": true
+    },
+    {
+      "bytes": 99554828,
+      "details": {
+        "compressed_from_frame_bytes": 106063217,
+        "frame_bytes": 106063217,
+        "manifest_bytes": 608773,
+        "stream_count": 417,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "method": "gguf-quant-possplit+zstd",
+      "seconds": 28.998,
+      "verify": true
+    },
+    {
+      "bytes": 99732420,
+      "details": {
+        "compressed_from_frame_bytes": 106063217,
+        "frame_bytes": 106063217,
+        "manifest_bytes": 608773,
+        "stream_count": 417,
+        "tensor_count": 272,
+        "types": [
+          "f32",
+          "q4_K",
+          "q5_0",
+          "q6_K",
+          "q8_0"
+        ]
+      },
+      "method": "gguf-quant-possplit+xz",
+      "seconds": 47.224,
+      "verify": true
+    }
+  ]
+}

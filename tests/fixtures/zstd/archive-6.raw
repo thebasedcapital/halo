@@ -1,0 +1,46 @@
+<!-- halo synthetic version 00 file 00 -->
+{
+  "id": "b19c3521-3c4a-4a87-845e-2b2e375a34e5",
+  "title": "hi",
+  "cwd": "/home/admin/halo",
+  "startedAt": 1783548114016,
+  "updatedAt": 1783548143908,
+  "activeTabId": "4d16608a-7d36-4899-8e89-e33111c38eaa",
+  "forgeMode": "default",
+  "tabs": [
+    {
+      "id": "4d16608a-7d36-4899-8e89-e33111c38eaa",
+      "label": "TAB-1",
+      "activeModel": "codex/gpt-5.5",
+      "sessionId": "b19c3521-3c4a-4a87-845e-2b2e375a34e5",
+      "planMode": false,
+      "planRequest": null,
+      "coAuthorCommits": true,
+      "forgeMode": "default",
+      "tokenUsage": {
+        "prompt": 31666,
+        "completion": 62,
+        "total": 34160,
+        "cacheRead": 2432,
+        "cacheWrite": 0,
+        "subagentInput": 0,
+        "subagentOutput": 0,
+        "lastStepInput": 31666,
+        "lastStepOutput": 62,
+        "lastStepCacheRead": 2432,
+        "modelBreakdown": {
+          "codex/gpt-5.5": {
+            "input": 31666,
+            "output": 62,
+            "cacheRead": 2432,
+            "cacheWrite": 0
+          }
+        }
+      },
+      "messageRange": {
+        "startLine": 0,
+        "endLine": 2
+      }
+    }
+  ]
+}v00_00_b8681efc

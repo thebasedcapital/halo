@@ -1,0 +1,240 @@
+{
+  "input_sha256": "da2ba31cdb826d3ee14a6c92b52facf4a5d94809240fe80e68ff72fa0c5a3892",
+  "input_bytes": 3287040,
+  "mb_definition": 1000000,
+  "build_type": "Release",
+  "comparisons": [
+    {
+      "before": {
+        "input": "b4-tar",
+        "encoder": "7zip-9",
+        "path": "structural",
+        "predictor": "none",
+        "raw": 3287040,
+        "compressed": 305092,
+        "recipe": 94915,
+        "recipe_overhead_pct": 31.11028804426206,
+        "analyze_MBps": 7.92253,
+        "reconstruct_MBps": 179.809,
+        "exact": true
+      },
+      "after": {
+        "input": "b4-tar",
+        "encoder": "7zip-9",
+        "path": "predictive",
+        "predictor": "native",
+        "raw": 3287040,
+        "compressed": 305092,
+        "recipe": 41961,
+        "recipe_overhead_pct": 13.753556304327875,
+        "analyze_MBps": 4.75686,
+        "reconstruct_MBps": 25.2341,
+        "exact": true
+      },
+      "recipe_delta_bytes": -52954
+    },
+    {
+      "before": {
+        "input": "b4-tar",
+        "encoder": "pigz-9",
+        "path": "structural",
+        "predictor": "none",
+        "raw": 3287040,
+        "compressed": 316601,
+        "recipe": 43638,
+        "recipe_overhead_pct": 13.78327926949062,
+        "analyze_MBps": 8.37103,
+        "reconstruct_MBps": 198.969,
+        "exact": true
+      },
+      "after": {
+        "input": "b4-tar",
+        "encoder": "pigz-9",
+        "path": "predictive",
+        "predictor": "native",
+        "raw": 3287040,
+        "compressed": 316601,
+        "recipe": 2209,
+        "recipe_overhead_pct": 0.6977236332165723,
+        "analyze_MBps": 4.81038,
+        "reconstruct_MBps": 21.0636,
+        "exact": true
+      },
+      "recipe_delta_bytes": -41429
+    },
+    {
+      "before": {
+        "input": "b4-tar",
+        "encoder": "pigz-11",
+        "path": "structural",
+        "predictor": "none",
+        "raw": 3287040,
+        "compressed": 304763,
+        "recipe": 70287,
+        "recipe_overhead_pct": 23.06283899292237,
+        "analyze_MBps": 7.91004,
+        "reconstruct_MBps": 190.127,
+        "exact": true
+      },
+      "after": {
+        "input": "b4-tar",
+        "encoder": "pigz-11",
+        "path": "predictive",
+        "predictor": "native",
+        "raw": 3287040,
+        "compressed": 304763,
+        "recipe": 24723,
+        "recipe_overhead_pct": 8.112205221762485,
+        "analyze_MBps": 4.72476,
+        "reconstruct_MBps": 20.5214,
+        "exact": true
+      },
+      "recipe_delta_bytes": -45564
+    },
+    {
+      "before": {
+        "input": "b4-tar",
+        "encoder": "zopfli",
+        "path": "structural",
+        "predictor": "none",
+        "raw": 3287040,
+        "compressed": 304698,
+        "recipe": 50689,
+        "recipe_overhead_pct": 16.63581644776139,
+        "analyze_MBps": 7.61737,
+        "reconstruct_MBps": 180.608,
+        "exact": true
+      },
+      "after": {
+        "input": "b4-tar",
+        "encoder": "zopfli",
+        "path": "predictive",
+        "predictor": "native",
+        "raw": 3287040,
+        "compressed": 304698,
+        "recipe": 13824,
+        "recipe_overhead_pct": 4.536951341984523,
+        "analyze_MBps": 4.68385,
+        "reconstruct_MBps": 21.6905,
+        "exact": true
+      },
+      "recipe_delta_bytes": -36865
+    },
+    {
+      "before": {
+        "input": "b4-prefix-1MB",
+        "encoder": "7zip-9",
+        "path": "structural",
+        "predictor": "none",
+        "raw": 1000000,
+        "compressed": 13873,
+        "recipe": 1609,
+        "recipe_overhead_pct": 11.598068190009371,
+        "analyze_MBps": 2.31951,
+        "reconstruct_MBps": 984.071,
+        "exact": true
+      },
+      "after": {
+        "input": "b4-prefix-1MB",
+        "encoder": "7zip-9",
+        "path": "predictive",
+        "predictor": "native",
+        "raw": 1000000,
+        "compressed": 13873,
+        "recipe": 1002,
+        "recipe_overhead_pct": 7.222662726158726,
+        "analyze_MBps": 2.14082,
+        "reconstruct_MBps": 59.3446,
+        "exact": true
+      },
+      "recipe_delta_bytes": -607
+    },
+    {
+      "before": {
+        "input": "b4-prefix-1MB",
+        "encoder": "pigz-9",
+        "path": "structural",
+        "predictor": "none",
+        "raw": 1000000,
+        "compressed": 13695,
+        "recipe": 1475,
+        "recipe_overhead_pct": 10.77035414384812,
+        "analyze_MBps": 2.32376,
+        "reconstruct_MBps": 997.878,
+        "exact": true
+      },
+      "after": {
+        "input": "b4-prefix-1MB",
+        "encoder": "pigz-9",
+        "path": "predictive",
+        "predictor": "native",
+        "raw": 1000000,
+        "compressed": 13695,
+        "recipe": 525,
+        "recipe_overhead_pct": 3.833515881708653,
+        "analyze_MBps": 2.27697,
+        "reconstruct_MBps": 59.8815,
+        "exact": true
+      },
+      "recipe_delta_bytes": -950
+    },
+    {
+      "before": {
+        "input": "b4-prefix-1MB",
+        "encoder": "pigz-11",
+        "path": "structural",
+        "predictor": "none",
+        "raw": 1000000,
+        "compressed": 13379,
+        "recipe": 1848,
+        "recipe_overhead_pct": 13.812691531504596,
+        "analyze_MBps": 1.58099,
+        "reconstruct_MBps": 560.012,
+        "exact": true
+      },
+      "after": {
+        "input": "b4-prefix-1MB",
+        "encoder": "pigz-11",
+        "path": "predictive",
+        "predictor": "native",
+        "raw": 1000000,
+        "compressed": 13379,
+        "recipe": 1131,
+        "recipe_overhead_pct": 8.453546602885119,
+        "analyze_MBps": 2.17971,
+        "reconstruct_MBps": 46.3118,
+        "exact": true
+      },
+      "recipe_delta_bytes": -717
+    },
+    {
+      "before": {
+        "input": "b4-prefix-1MB",
+        "encoder": "zopfli",
+        "path": "structural",
+        "predictor": "none",
+        "raw": 1000000,
+        "compressed": 13024,
+        "recipe": 1107,
+        "recipe_overhead_pct": 8.499692874692874,
+        "analyze_MBps": 1.37895,
+        "reconstruct_MBps": 599.633,
+        "exact": true
+      },
+      "after": {
+        "input": "b4-prefix-1MB",
+        "encoder": "zopfli",
+        "path": "predictive",
+        "predictor": "native",
+        "raw": 1000000,
+        "compressed": 13024,
+        "recipe": 529,
+        "recipe_overhead_pct": 4.061732186732187,
+        "analyze_MBps": 2.30342,
+        "reconstruct_MBps": 57.9992,
+        "exact": true
+      },
+      "recipe_delta_bytes": -578
+    }
+  ]
+}

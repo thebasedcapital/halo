@@ -1,0 +1,222 @@
+{
+  "date": "2026-07-08",
+  "corpus": "build/bench-docs-marketing/docs-json-corpus",
+  "raw_bytes": 3233189,
+  "file_count": 89,
+  "artifacts_dir": "build/bench-docs-marketing/archives and build/b4-struct-refresh-*",
+  "progress": "5/5 compression steps completed; 7z skipped because no binary is installed",
+  "results": [
+    {
+      "tool": "zip -9 -r",
+      "command": "zip -9 -r -q build/bench-docs-marketing/archives/docs-json-corpus.zip docs-json-corpus",
+      "bytes": 814357,
+      "raw_ratio": 3.970235412724395,
+      "seconds": 0.137
+    },
+    {
+      "tool": "tar | zstd -19",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | zstd -19 -q -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.zst",
+      "bytes": 213001,
+      "raw_ratio": 15.17921981586941,
+      "seconds": 1.071
+    },
+    {
+      "tool": "tar | xz -9",
+      "command": "tar -C build/bench-docs-marketing -cf - docs-json-corpus | xz -9 -c > build/bench-docs-marketing/archives/docs-json-corpus.tar.xz",
+      "bytes": 208688,
+      "raw_ratio": 15.49293203250786,
+      "seconds": 0.522
+    },
+    {
+      "tool": "7z a -mx=9",
+      "command": "7z a -mx=9 docs-json-corpus.7z docs-json-corpus",
+      "bytes": null,
+      "raw_ratio": null,
+      "seconds": null,
+      "skipped": "no 7z/7zz/7za on PATH"
+    },
+    {
+      "tool": "halo pack no-llm",
+      "command": "build/cmake-native/halo_cli pack SOURCE OUT.halo --codec raw",
+      "bytes": 3290223,
+      "raw_ratio": 0.9826656126347667,
+      "seconds": 79.005,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 94,
+      "codec_histogram": {
+        "deflate": 94
+      }
+    },
+    {
+      "tool": "halo native zstd/no-index",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd.halo --no-context",
+      "bytes": 805079,
+      "raw_ratio": 4.016983426321293,
+      "seconds": 0.1145361509998329,
+      "verify_ok": true,
+      "files": 89,
+      "codec_histogram": {
+        "zstd": 89
+      }
+    },
+    {
+      "tool": "halo native zstd/indexed",
+      "command": "build/halo_archive_cli pack build/bench-docs-marketing/docs-json-corpus build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo --no-context --index",
+      "bytes": 1072232,
+      "raw_ratio": 3.0153819322683897,
+      "seconds": 1.83,
+      "verify_ok": true,
+      "files": 89,
+      "query": {
+        "command": "build/halo_container_cli query build/bench-docs-marketing/archives/docs-json-corpus.native-zstd-index.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 18741,
+        "bytes_consulted_ratio": 0.017478493460370517
+      }
+    },
+    {
+      "tool": "halo structural solid/no-index",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-v4/docs.halo",
+      "bytes": 208376,
+      "raw_ratio": 15.51612949667908,
+      "seconds": 3.75,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "codec_histogram": {
+        "xz": 1,
+        "jsonl-column-lzma": 1
+      },
+      "payload_bytes": 201788,
+      "metadata_footer_bytes": 6524
+    },
+    {
+      "tool": "halo structural solid/indexed",
+      "command": "build/cmake-native/halo_cli pack build/bench-docs-marketing/docs-json-corpus build/b4-struct-refresh-index-v2/docs-indexed.halo --index",
+      "bytes": 251192,
+      "raw_ratio": 12.871385235198574,
+      "seconds": 5.28,
+      "verify_ok": true,
+      "files": 89,
+      "chunks": 2,
+      "index_budget": {
+        "payload_bytes": 201788,
+        "budget_bytes": 60536,
+        "stored_bytes": 9826,
+        "within_budget": true,
+        "removed_terms": 6000,
+        "remaining_terms": 1196
+      },
+      "query": {
+        "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+        "top_results": 5,
+        "extraction_needed": false,
+        "bytes_consulted": 3177,
+        "bytes_consulted_ratio": 0.012647695786490016
+      }
+    }
+  ],
+  "search_demo": {
+    "command": "build/cmake-native/halo_cli query build/b4-struct-refresh-index-v2/docs-indexed.halo \"memory corruption\" --limit 5 --no-hrr",
+    "seconds_wall_observed": null,
+    "top_results": 5,
+    "extraction_needed": false,
+    "bytes_consulted": 3177,
+    "bytes_consulted_ratio": 0.012647695786490016
+  },
+  "verify_demo": {
+    "command": "build/cmake-native/halo_cli verify build/b4-struct-refresh-v4/docs.halo",
+    "ok": true,
+    "files": 89
+  },
+  "slow_link": {
+    "formula": "total = encode + transfer + decode; transfer uses decimal Mbps",
+    "methods": [
+      {
+        "method": "zip -9",
+        "bytes": 814357,
+        "encode_s": 0.13774652999965473,
+        "decode_s": 0.030907990999985487,
+        "total_s": {
+          "10Mbps": 0.8201401209996403,
+          "50Mbps": 0.29895164099964017,
+          "100Mbps": 0.2338030809996402
+        }
+      },
+      {
+        "method": "tar.zstd -19",
+        "bytes": 213001,
+        "encode_s": 0.9126248099999502,
+        "decode_s": 0.014264901000075042,
+        "total_s": {
+          "10Mbps": 1.0972905110000253,
+          "50Mbps": 0.9609698710000253,
+          "100Mbps": 0.9439297910000253
+        }
+      },
+      {
+        "method": "tar.xz -9",
+        "bytes": 208688,
+        "encode_s": 0.4659146929997951,
+        "decode_s": 0.03958646500017494,
+        "total_s": {
+          "10Mbps": 0.67245155799997,
+          "50Mbps": 0.5388912379999701,
+          "100Mbps": 0.5221961979999701
+        }
+      },
+      {
+        "method": "halo native zstd/no-index",
+        "bytes": 805079,
+        "encode_s": 0.11315681600011886,
+        "decode_s": 0.035500538000371305,
+        "total_s": {
+          "10Mbps": 0.7927205540004901,
+          "50Mbps": 0.27746999400049016,
+          "100Mbps": 0.21306367400049017
+        }
+      },
+      {
+        "method": "HALO structural solid/no-index",
+        "bytes": 208376,
+        "encode_s": 3.75,
+        "decode_s": 2.37,
+        "total_s": {
+          "10Mbps": 6.2867008,
+          "50Mbps": 6.15334016,
+          "100Mbps": 6.13667008
+        }
+      }
+    ]
+  },
+  "derived": {
+    "legacy_halo_raw_ratio": 0.9826656126347667,
+    "native_structural_halo_raw_ratio": 15.51612949667908,
+    "native_structural_halo_vs_xz_size_multiple": 0.9985049451813233,
+    "native_structural_halo_vs_zstd_size_multiple": 0.9782864869179018,
+    "native_structural_halo_vs_zip_size_multiple": 0.25587795033382166,
+    "indexed_structural_halo_vs_xz_size_multiple": 1.2036724679904929
+  },
+  "verdicts": [
+    {
+      "benchmark": 4,
+      "verdict": "PASS_NARROW",
+      "threshold": "HALO target beats tar.xz/7z while byte-exact; 2-4x headline still desired",
+      "evidence": "Structural solid/no-index HALO = 208,376 B vs tar.xz 208,688 B and tar.zstd 213,001 B; verify/unpack diff OK. Indexed HALO = 251,192 B with HIDX 9,826 B <= 60,536 B cap."
+    },
+    {
+      "benchmark": 6,
+      "verdict": "BROKEN_CPU_BOUND",
+      "threshold": "HALO lower total wall-clock than xz/zstd at 10-50 Mbps",
+      "evidence": "Transfer-only size now narrowly favors HALO, but pack/unpack dominate: HALO 6.287s/6.153s/6.137s at 10/50/100 Mbps vs tar.xz 0.672s/0.539s/0.522s."
+    },
+    {
+      "benchmark": 10,
+      "verdict": "PARTIAL_SIZE_LINE_CROSSED",
+      "threshold": "one-page stack wants ~2-4x smaller than 7z/xz, searchable, byte-exact",
+      "evidence": "Bounded stack: raw 3,233,189 B; zip 814,357 B; zstd 213,001 B; xz 208,688 B; HALO structural/no-index 208,376 B; indexed/searchable HALO 251,192 B. Size line crosses xz by 312 B, not a 2-4x headline."
+    }
+  ]
+}

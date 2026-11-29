@@ -1,0 +1,129 @@
+{
+  "producer": "*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***",
+  "cases": [
+    {
+      "frame": "level-1-nocheck.zst",
+      "raw": "compat.raw"
+    },
+    {
+      "frame": "level-1-check.zst",
+      "raw": "compat.raw"
+    },
+    {
+      "frame": "level-3-nocheck.zst",
+      "raw": "compat.raw"
+    },
+    {
+      "frame": "level-3-check.zst",
+      "raw": "compat.raw"
+    },
+    {
+      "frame": "level-19-nocheck.zst",
+      "raw": "compat.raw"
+    },
+    {
+      "frame": "level-19-check.zst",
+      "raw": "compat.raw"
+    },
+    {
+      "frame": "level-22-nocheck.zst",
+      "raw": "compat.raw"
+    },
+    {
+      "frame": "level-22-check.zst",
+      "raw": "compat.raw"
+    },
+    {
+      "frame": "archive-1.zst",
+      "raw": "archive-1.raw",
+      "source": "tests/fixtures/lzma/legacy-png.halo",
+      "offset": 64
+    },
+    {
+      "frame": "archive-2.zst",
+      "raw": "archive-2.raw",
+      "source": "tests/fixtures/lzma/legacy-png.halo",
+      "offset": 5100
+    },
+    {
+      "frame": "archive-3.zst",
+      "raw": "archive-3.raw",
+      "source": "tests/fixtures/lzma/legacy-png.halo",
+      "offset": 5338
+    },
+    {
+      "frame": "archive-4.zst",
+      "raw": "archive-4.raw",
+      "source": "tests/fixtures/zstd/sync/zstd.halo",
+      "offset": 64
+    },
+    {
+      "frame": "archive-5.zst",
+      "raw": "archive-5.raw",
+      "source": "build/autoresearch-runs/20261019T013003.219134Z-z4uocq5l/guard-damaged.halo",
+      "offset": 8512
+    },
+    {
+      "frame": "archive-6.zst",
+      "raw": "archive-6.raw",
+      "source": "build/autoresearch-runs/20261019T021739.490519Z-n1_wb04o/after-reconstructed.halo",
+      "offset": 64
+    },
+    {
+      "frame": "archive-7.zst",
+      "raw": "archive-7.raw",
+      "source": "build/autoresearch-runs/20261019T021739.490519Z-n1_wb04o/after-reconstructed.halo",
+      "offset": 580
+    },
+    {
+      "frame": "archive-8.zst",
+      "raw": "archive-8.raw",
+      "source": "build/autoresearch-runs/20261019T021739.490519Z-n1_wb04o/after-reconstructed.halo",
+      "offset": 2068
+    },
+    {
+      "frame": "archive-9.zst",
+      "raw": "archive-9.raw",
+      "source": "build/autoresearch-runs/20261019T021739.490519Z-n1_wb04o/after-reconstructed.halo",
+      "offset": 2659
+    },
+    {
+      "frame": "archive-10.zst",
+      "raw": "archive-10.raw",
+      "source": "build/autoresearch-runs/20261019T021739.490519Z-n1_wb04o/after-reconstructed.halo",
+      "offset": 5009
+    },
+    {
+      "frame": "archive-11.zst",
+      "raw": "archive-11.raw",
+      "source": "build/autoresearch-runs/20261019T021739.490519Z-n1_wb04o/after-reconstructed.halo",
+      "offset": 7220
+    },
+    {
+      "frame": "archive-12.zst",
+      "raw": "archive-12.raw",
+      "source": "build/autoresearch-runs/20261019T021739.490519Z-n1_wb04o/after-reconstructed.halo",
+      "offset": 7962
+    },
+    {
+      "frame": "dictionary.zst",
+      "raw": "compat.raw",
+      "dictionary": "dictionary.raw"
+    },
+    {
+      "frame": "trained.zst",
+      "raw": "compat.raw",
+      "dictionary": "trained.dict"
+    },
+    {
+      "frame": "unknown-size.zst",
+      "raw": "compat.raw"
+    },
+    {
+      "frame": "prefix.zst",
+      "raw": "prefix.raw",
+      "dictionary": "prefix.dict",
+      "prefix": true
+    }
+  ]
+}

@@ -1,0 +1,179 @@
+{
+  "input": "deterministic B4 USTAR: 16384-byte prefix and 131072-byte slice at offset 2000000",
+  "inputs": {
+    "b4-prefix.raw": {
+      "raw_bytes": 16384,
+      "sha256": "c47d76867507c4405d3995f4c455a15581d223e22a00a505ecdaa7261a44ed8a"
+    },
+    "b4-gnu-blocks.raw": {
+      "raw_bytes": 131072,
+      "sha256": "e463c22e3c6e2967b8a44d0c03f770cdc11dd7d7ce35e90d4a087d840a489d6d"
+    }
+  },
+  "encoders": [
+    {
+      "name": "gzip-1",
+      "file": "gzip-1.deflate",
+      "raw_file": "b4-prefix.raw",
+      "compressed_bytes": 605,
+      "command": [
+        "gzip",
+        "-n",
+        "-c",
+        "-1",
+        "<fixture-path>"
+      ],
+      "sha256": "d68e1f85adb5a11ae8ded5d2626c83134228c6fbecabbf10e2bfa55da00e1c91"
+    },
+    {
+      "name": "gzip-6",
+      "file": "gzip-6.deflate",
+      "raw_file": "b4-prefix.raw",
+      "compressed_bytes": 579,
+      "command": [
+        "gzip",
+        "-n",
+        "-c",
+        "-6",
+        "<fixture-path>"
+      ],
+      "sha256": "abf95c17067cd32f6a48059190b84b3e19e910fe57aa71d0b669122e900623a4"
+    },
+    {
+      "name": "gzip-9",
+      "file": "gzip-9.deflate",
+      "raw_file": "b4-prefix.raw",
+      "compressed_bytes": 564,
+      "command": [
+        "gzip",
+        "-n",
+        "-c",
+        "-9",
+        "<fixture-path>"
+      ],
+      "sha256": "a29d8679b7049d87b089141bcd9ef04b4358325a0c6bdabc86095ee239c305f6"
+    },
+    {
+      "name": "infozip-9",
+      "file": "infozip-9.deflate",
+      "raw_file": "b4-prefix.raw",
+      "compressed_bytes": 564,
+      "command": [
+        "zip",
+        "-q",
+        "-9",
+        "-j",
+        "<fixture-path>",
+        "<fixture-path>"
+      ],
+      "sha256": "a29d8679b7049d87b089141bcd9ef04b4358325a0c6bdabc86095ee239c305f6"
+    },
+    {
+      "name": "7zip-9",
+      "file": "7zip-9.deflate",
+      "raw_file": "b4-prefix.raw",
+      "compressed_bytes": 560,
+      "command": [
+        "7z",
+        "a",
+        "-tzip",
+        "-mx=9",
+        "-mm=Deflate",
+        "-mmt=1",
+        "<fixture-path>",
+        "<fixture-path>"
+      ],
+      "sha256": "835a77262d4062ebed451e1c0f3e8a9f824da6a808e6e8bf10bda650d174fc72"
+    },
+    {
+      "name": "pigz-9",
+      "file": "pigz-9.deflate",
+      "raw_file": "b4-prefix.raw",
+      "compressed_bytes": 564,
+      "command": [
+        "pigz",
+        "-n",
+        "-p",
+        "1",
+        "-9",
+        "-c",
+        "<fixture-path>"
+      ],
+      "sha256": "a29d8679b7049d87b089141bcd9ef04b4358325a0c6bdabc86095ee239c305f6"
+    },
+    {
+      "name": "pigz-11",
+      "file": "pigz-11.deflate",
+      "raw_file": "b4-prefix.raw",
+      "compressed_bytes": 523,
+      "command": [
+        "pigz",
+        "-n",
+        "-p",
+        "1",
+        "-11",
+        "-c",
+        "<fixture-path>"
+      ],
+      "sha256": "2cf0a81510a9c8ba9d5af65db612724a239ae734bcf1dff3369bf5c5a13039bc"
+    },
+    {
+      "name": "zopfli",
+      "file": "zopfli.deflate",
+      "raw_file": "b4-prefix.raw",
+      "compressed_bytes": 523,
+      "command": [
+        "zopfli",
+        "--gzip",
+        "-c",
+        "<fixture-path>"
+      ],
+      "sha256": "2cf0a81510a9c8ba9d5af65db612724a239ae734bcf1dff3369bf5c5a13039bc"
+    },
+    {
+      "name": "gzip-1",
+      "file": "gnu-blocks-gzip-1.deflate",
+      "raw_file": "b4-gnu-blocks.raw",
+      "compressed_bytes": 30605,
+      "command": [
+        "gzip",
+        "-n",
+        "-c",
+        "-1",
+        "<fixture-path>"
+      ],
+      "sha256": "c75e0a18615e0fabf86ce40977e341645644a1e4db63d6255ad65596d83e03ec",
+      "gnu_level": 1
+    },
+    {
+      "name": "gzip-6",
+      "file": "gnu-blocks-gzip-6.deflate",
+      "raw_file": "b4-gnu-blocks.raw",
+      "compressed_bytes": 23331,
+      "command": [
+        "gzip",
+        "-n",
+        "-c",
+        "-6",
+        "<fixture-path>"
+      ],
+      "sha256": "6b7ec282d176dec68ebda59464ae9a858ccb67c53504f702482bb4542e91d127",
+      "gnu_level": 6
+    },
+    {
+      "name": "gzip-9",
+      "file": "gnu-blocks-gzip-9.deflate",
+      "raw_file": "b4-gnu-blocks.raw",
+      "compressed_bytes": 23268,
+      "command": [
+        "gzip",
+        "-n",
+        "-c",
+        "-9",
+        "<fixture-path>"
+      ],
+      "sha256": "f1b2ba94d397af404b82d39a714e3af113583c7f207c57b6aa096cb1ae105e44",
+      "gnu_level": 9
+    }
+  ]
+}

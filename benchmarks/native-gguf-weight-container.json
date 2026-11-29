@@ -1,0 +1,109 @@
+{
+  "date": "2026-07-06",
+  "models": [
+    {
+      "best_classical": {
+        "bytes": 101902308,
+        "method": "zstd -19",
+        "scope": "original GGUF bytes",
+        "seconds": 29.731,
+        "verify": true
+      },
+      "halo": {
+        "bytes": 99548880,
+        "codec": "gguf-weight",
+        "cmp": true,
+        "pack_seconds": 26.92,
+        "ratio_vs_raw": 1.0593231385425934,
+        "scope": "real HALO container",
+        "unpack_seconds": 1.67,
+        "verify": true,
+        "verify_seconds": 2.17
+      },
+      "model": "/home/admin/models/smollm2-135m/SmolLM2-135M-Instruct-Q4_K_M.gguf",
+      "raw_bytes": 105454432,
+      "win_vs_best_classical": {
+        "bytes": 2353428,
+        "ratio": 1.0236409289587185
+      }
+    },
+    {
+      "best_classical": {
+        "bytes": 1940474280,
+        "method": "zstd -19",
+        "scope": "original GGUF bytes",
+        "seconds": 544.424,
+        "verify": true
+      },
+      "baselines": [
+        {
+          "bytes": 1940474280,
+          "method": "zstd -19",
+          "ratio_vs_raw": 1.0129053604359033,
+          "seconds": 544.424,
+          "verify": true
+        },
+        {
+          "bytes": 1942541748,
+          "method": "gzip -9",
+          "ratio_vs_raw": 1.0118270631102899,
+          "seconds": 66.97,
+          "verify": true
+        },
+        {
+          "bytes": 1942541945,
+          "method": "zip -9",
+          "ratio_vs_raw": 1.0118269604842512,
+          "seconds": 63.45,
+          "verify": true
+        },
+        {
+          "bytes": 1947201497,
+          "method": "rar -m5",
+          "ratio_vs_raw": 1.0094057958290079,
+          "seconds": 129.83,
+          "verify": true
+        },
+        {
+          "bytes": 1953314824,
+          "method": "xz -9e",
+          "ratio_vs_raw": 1.0062470590143017,
+          "seconds": 1035.83,
+          "verify": true
+        },
+        {
+          "bytes": 1953401294,
+          "method": "7z -mx=9 solid",
+          "ratio_vs_raw": 1.0062024994638526,
+          "seconds": 152.42,
+          "verify": true
+        },
+        {
+          "bytes": 1962367003,
+          "method": "bzip2 -9",
+          "ratio_vs_raw": 1.0016045963331282,
+          "seconds": 194.61,
+          "verify": true
+        }
+      ],
+      "halo": {
+        "bytes": 1879605238,
+        "codec": "gguf-weight",
+        "cmp": true,
+        "pack_seconds": 528.61,
+        "ratio_vs_raw": 1.0457072369575935,
+        "scope": "real HALO container",
+        "unpack_seconds": 31.66,
+        "verify": true,
+        "verify_seconds": 31.13
+      },
+      "model": "/home/admin/models/qwen-heretic/requants/Qwen3.5-9B-Claude-4.6-HighIQ-THINKING-HERETIC-UNCENSORED.Q1_0.gguf",
+      "raw_bytes": 1965516800,
+      "win_vs_best_classical": {
+        "bytes": 60869042,
+        "ratio": 1.0323839499749254
+      }
+    }
+  ],
+  "verdict": "real .halo GGUF containers beat the best current small-model classical baseline and the full large-model daily-use baseline matrix, but full world-best AI-weight compression is not proven yet"
+}

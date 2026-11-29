@@ -1,0 +1,1047 @@
+{
+  "best": {
+    "bytes": 3208,
+    "details": {
+      "frame_bytes": 30438,
+      "gap_bytes": 0,
+      "manifest_bytes": 1402,
+      "mode": "byteplane",
+      "stream_count": 11,
+      "streams": [
+        {
+          "bytes": 352,
+          "name": "meta/prefix"
+        },
+        {
+          "bytes": 0,
+          "name": "payload/gaps"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/BF16/byte0"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/BF16/byte1"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/F16/byte0"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/F16/byte1"
+        },
+        {
+          "bytes": 2048,
+          "name": "tensor/F32/byte0"
+        },
+        {
+          "bytes": 2048,
+          "name": "tensor/F32/byte1"
+        },
+        {
+          "bytes": 2048,
+          "name": "tensor/F32/byte2"
+        },
+        {
+          "bytes": 2048,
+          "name": "tensor/F32/byte3"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/U8/byte0"
+        }
+      ],
+      "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+    },
+    "method": "byteplane+zstd-streams",
+    "raw_ratio": 9.0474,
+    "seconds": 0.438,
+    "verify": "OK"
+  },
+  "data_region_bytes": 28672,
+  "date": "2026-07-06",
+  "dtype_summary": {
+    "BF16": {
+      "bytes": 8192,
+      "elements": 4096,
+      "tensors": 1
+    },
+    "F16": {
+      "bytes": 8192,
+      "elements": 4096,
+      "tensors": 1
+    },
+    "F32": {
+      "bytes": 8192,
+      "elements": 2048,
+      "tensors": 1
+    },
+    "U8": {
+      "bytes": 4096,
+      "elements": 4096,
+      "tensors": 1
+    }
+  },
+  "header_bytes": 352,
+  "metadata_keys": [
+    "fixture"
+  ],
+  "modes": [
+    {
+      "frame_bytes": 29939,
+      "gap_bytes": 0,
+      "manifest_bytes": 903,
+      "mode": "dtype-solid",
+      "stream_count": 6,
+      "streams": [
+        {
+          "bytes": 352,
+          "name": "meta/prefix"
+        },
+        {
+          "bytes": 0,
+          "name": "payload/gaps"
+        },
+        {
+          "bytes": 8192,
+          "name": "tensor/BF16/raw"
+        },
+        {
+          "bytes": 8192,
+          "name": "tensor/F16/raw"
+        },
+        {
+          "bytes": 8192,
+          "name": "tensor/F32/raw"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/U8/raw"
+        }
+      ],
+      "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+    },
+    {
+      "frame_bytes": 30438,
+      "gap_bytes": 0,
+      "manifest_bytes": 1402,
+      "mode": "byteplane",
+      "stream_count": 11,
+      "streams": [
+        {
+          "bytes": 352,
+          "name": "meta/prefix"
+        },
+        {
+          "bytes": 0,
+          "name": "payload/gaps"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/BF16/byte0"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/BF16/byte1"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/F16/byte0"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/F16/byte1"
+        },
+        {
+          "bytes": 2048,
+          "name": "tensor/F32/byte0"
+        },
+        {
+          "bytes": 2048,
+          "name": "tensor/F32/byte1"
+        },
+        {
+          "bytes": 2048,
+          "name": "tensor/F32/byte2"
+        },
+        {
+          "bytes": 2048,
+          "name": "tensor/F32/byte3"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/U8/byte0"
+        }
+      ],
+      "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+    },
+    {
+      "frame_bytes": 36495,
+      "gap_bytes": 0,
+      "manifest_bytes": 5923,
+      "mode": "float-semantic",
+      "stream_count": 49,
+      "streams": [
+        {
+          "bytes": 352,
+          "name": "meta/prefix"
+        },
+        {
+          "bytes": 0,
+          "name": "payload/gaps"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/BF16/exponent"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/BF16/mantissa_bp00"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/BF16/mantissa_bp01"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/BF16/mantissa_bp02"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/BF16/mantissa_bp03"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/BF16/mantissa_bp04"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/BF16/mantissa_bp05"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/BF16/mantissa_bp06"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/BF16/sign"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/F16/exponent"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp00"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp01"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp02"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp03"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp04"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp05"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp06"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp07"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp08"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/mantissa_bp09"
+        },
+        {
+          "bytes": 512,
+          "name": "tensor/F16/sign"
+        },
+        {
+          "bytes": 2048,
+          "name": "tensor/F32/exponent"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp00"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp01"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp02"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp03"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp04"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp05"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp06"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp07"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp08"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp09"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp10"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp11"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp12"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp13"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp14"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp15"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp16"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp17"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp18"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp19"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp20"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp21"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/mantissa_bp22"
+        },
+        {
+          "bytes": 256,
+          "name": "tensor/F32/sign"
+        },
+        {
+          "bytes": 4096,
+          "name": "tensor/U8/byte0"
+        }
+      ],
+      "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+    }
+  ],
+  "raw_bytes": 29024,
+  "raw_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9",
+  "rows": [
+    {
+      "bytes": 7875,
+      "details": {},
+      "method": "original-file+zstd",
+      "raw_ratio": 3.6856,
+      "seconds": 0.039,
+      "verify": "n/a"
+    },
+    {
+      "bytes": 4348,
+      "details": {},
+      "method": "original-file+xz",
+      "raw_ratio": 6.6753,
+      "seconds": 0.018,
+      "verify": "n/a"
+    },
+    {
+      "bytes": 4428,
+      "details": {},
+      "method": "original-file+7z",
+      "raw_ratio": 6.5547,
+      "seconds": 0.012,
+      "verify": "n/a"
+    },
+    {
+      "bytes": 8683,
+      "details": {
+        "frame_bytes": 29939,
+        "gap_bytes": 0,
+        "manifest_bytes": 903,
+        "mode": "dtype-solid",
+        "stream_count": 6,
+        "streams": [
+          {
+            "bytes": 352,
+            "name": "meta/prefix"
+          },
+          {
+            "bytes": 0,
+            "name": "payload/gaps"
+          },
+          {
+            "bytes": 8192,
+            "name": "tensor/BF16/raw"
+          },
+          {
+            "bytes": 8192,
+            "name": "tensor/F16/raw"
+          },
+          {
+            "bytes": 8192,
+            "name": "tensor/F32/raw"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/U8/raw"
+          }
+        ],
+        "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+      },
+      "method": "dtype-solid+zstd-streams",
+      "raw_ratio": 3.3426,
+      "seconds": 0.228,
+      "verify": "OK"
+    },
+    {
+      "bytes": 5599,
+      "details": {
+        "frame_bytes": 29939,
+        "gap_bytes": 0,
+        "manifest_bytes": 903,
+        "mode": "dtype-solid",
+        "stream_count": 6,
+        "streams": [
+          {
+            "bytes": 352,
+            "name": "meta/prefix"
+          },
+          {
+            "bytes": 0,
+            "name": "payload/gaps"
+          },
+          {
+            "bytes": 8192,
+            "name": "tensor/BF16/raw"
+          },
+          {
+            "bytes": 8192,
+            "name": "tensor/F16/raw"
+          },
+          {
+            "bytes": 8192,
+            "name": "tensor/F32/raw"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/U8/raw"
+          }
+        ],
+        "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+      },
+      "method": "dtype-solid+xz-streams",
+      "raw_ratio": 5.1838,
+      "seconds": 0.038,
+      "verify": "OK"
+    },
+    {
+      "bytes": 3208,
+      "details": {
+        "frame_bytes": 30438,
+        "gap_bytes": 0,
+        "manifest_bytes": 1402,
+        "mode": "byteplane",
+        "stream_count": 11,
+        "streams": [
+          {
+            "bytes": 352,
+            "name": "meta/prefix"
+          },
+          {
+            "bytes": 0,
+            "name": "payload/gaps"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/BF16/byte0"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/BF16/byte1"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/F16/byte0"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/F16/byte1"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/byte0"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/byte1"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/byte2"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/byte3"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/U8/byte0"
+          }
+        ],
+        "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+      },
+      "method": "byteplane+zstd-streams",
+      "raw_ratio": 9.0474,
+      "seconds": 0.438,
+      "verify": "OK"
+    },
+    {
+      "bytes": 3774,
+      "details": {
+        "frame_bytes": 30438,
+        "gap_bytes": 0,
+        "manifest_bytes": 1402,
+        "mode": "byteplane",
+        "stream_count": 11,
+        "streams": [
+          {
+            "bytes": 352,
+            "name": "meta/prefix"
+          },
+          {
+            "bytes": 0,
+            "name": "payload/gaps"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/BF16/byte0"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/BF16/byte1"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/F16/byte0"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/F16/byte1"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/byte0"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/byte1"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/byte2"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/byte3"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/U8/byte0"
+          }
+        ],
+        "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+      },
+      "method": "byteplane+xz-streams",
+      "raw_ratio": 7.6905,
+      "seconds": 0.035,
+      "verify": "OK"
+    },
+    {
+      "bytes": 7984,
+      "details": {
+        "frame_bytes": 36495,
+        "gap_bytes": 0,
+        "manifest_bytes": 5923,
+        "mode": "float-semantic",
+        "stream_count": 49,
+        "streams": [
+          {
+            "bytes": 352,
+            "name": "meta/prefix"
+          },
+          {
+            "bytes": 0,
+            "name": "payload/gaps"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/BF16/exponent"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp00"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp01"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp02"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp03"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp04"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp05"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp06"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/sign"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/F16/exponent"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp00"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp01"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp02"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp03"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp04"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp05"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp06"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp07"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp08"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp09"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/sign"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/exponent"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp00"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp01"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp02"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp03"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp04"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp05"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp06"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp07"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp08"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp09"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp10"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp11"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp12"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp13"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp14"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp15"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp16"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp17"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp18"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp19"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp20"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp21"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp22"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/sign"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/U8/byte0"
+          }
+        ],
+        "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+      },
+      "method": "float-semantic+zstd-streams",
+      "raw_ratio": 3.6353,
+      "seconds": 2.111,
+      "verify": "OK"
+    },
+    {
+      "bytes": 10467,
+      "details": {
+        "frame_bytes": 36495,
+        "gap_bytes": 0,
+        "manifest_bytes": 5923,
+        "mode": "float-semantic",
+        "stream_count": 49,
+        "streams": [
+          {
+            "bytes": 352,
+            "name": "meta/prefix"
+          },
+          {
+            "bytes": 0,
+            "name": "payload/gaps"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/BF16/exponent"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp00"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp01"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp02"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp03"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp04"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp05"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/mantissa_bp06"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/BF16/sign"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/F16/exponent"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp00"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp01"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp02"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp03"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp04"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp05"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp06"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp07"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp08"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/mantissa_bp09"
+          },
+          {
+            "bytes": 512,
+            "name": "tensor/F16/sign"
+          },
+          {
+            "bytes": 2048,
+            "name": "tensor/F32/exponent"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp00"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp01"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp02"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp03"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp04"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp05"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp06"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp07"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp08"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp09"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp10"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp11"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp12"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp13"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp14"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp15"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp16"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp17"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp18"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp19"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp20"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp21"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/mantissa_bp22"
+          },
+          {
+            "bytes": 256,
+            "name": "tensor/F32/sign"
+          },
+          {
+            "bytes": 4096,
+            "name": "tensor/U8/byte0"
+          }
+        ],
+        "verify_sha256": "145d964bc078b51206848c35aad5c5535ed1b41f443ccdc946a6d828300480a9"
+      },
+      "method": "float-semantic+xz-streams",
+      "raw_ratio": 2.7729,
+      "seconds": 0.087,
+      "verify": "OK"
+    }
+  ],
+  "source": "/home/admin/halo/benchmarks/safetensors-float-split-fixture.safetensors",
+  "tensor_count": 4
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; }
+  .card {
+    width: 1200px; height: 630px; box-sizing: border-box;
+    background: radial-gradient(1200px 640px at 18% -12%, #12263f, #080b12 62%);
+    color: #eef5ff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding: 74px 84px; display: flex; flex-direction: column; justify-content: space-between;
+    position: relative; overflow: hidden;
+  }
+  .card::after {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(600px 300px at 100% 120%, rgba(139,255,189,.14), transparent 70%);
+  }
+  .ey { font: 800 20px/1 ui-monospace, Menlo, monospace; letter-spacing: .22em; text-transform: uppercase; color: #8bffbd; position: relative; }
+  h1 { margin: 22px 0 0; font-size: 88px; line-height: .96; letter-spacing: -.045em; max-width: 1010px; position: relative; }
+  .g { background: linear-gradient(95deg, #fff, #74d4ff 42%, #8bffbd); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { font-size: 27px; line-height: 1.35; color: #cfe0f5; max-width: 1000px; position: relative; }
+  .sub b { color: #eaf3ff; }
+  .row { display: flex; justify-content: space-between; align-items: center; position: relative; }
+  .brand { display: flex; align-items: center; gap: 16px; font-weight: 850; font-size: 40px; letter-spacing: -.02em; }
+  .dot { width: 20px; height: 20px; border-radius: 999px; background: #8bffbd; box-shadow: 0 0 44px #8bffbd; }
+  .stat { font: 700 21px/1.4 ui-monospace, Menlo, monospace; color: #9aa8bd; text-align: right; }
+  .stat b { color: #74d4ff; }
+  code { font-family: ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div>
+      <div class="ey">open source &middot; MIT &middot; public alpha</div>
+      <h1><span class="g">Compression that keeps your data alive.</span></h1>
+    </div>
+    <div class="sub">An AI-native archive agents can <b>search</b> and <b>verify</b> without extracting files to disk. Size wins are scoped to pinned corpora, not every archive.</div>
+    <div class="row">
+      <div class="brand"><span class="dot"></span>HALO</div>
+      <div class="stat">pinned enwik8_100k neural lane: <b>16,143&nbsp;B</b> vs <code>xz&nbsp;-9e</code> 33,016&nbsp;B<br><b>2.045&times;</b> smaller, byte-exact<br><a href="results.html#hdet-title">Source: benchmarks/autoresearch.md, B10</a></div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,824 @@
+{
+  "date": "2026-07-06",
+  "models": [
+    {
+      "best_classical": {
+        "bytes": 546258,
+        "method": "7z -mx=9 solid",
+        "ratio_vs_raw": 1.091836,
+        "scope": "original safetensors bytes",
+        "seconds": 0.072,
+        "verify": true
+      },
+      "download": "https://huggingface.co/Heng666/whisper-tiny-LoRA-1104/resolve/main/adapter_model.safetensors",
+      "halo": {
+        "bytes": 504492,
+        "cmp": true,
+        "method": "HALO .halo safetensors-weight",
+        "pack_seconds": 0.768,
+        "ratio_vs_raw": 1.182227,
+        "scope": "real HALO container",
+        "unpack_seconds": 0.112,
+        "verify": true,
+        "verify_seconds": 0.649
+      },
+      "halo_win_vs_best_classical": {
+        "bytes": 41766,
+        "ratio": 1.082788
+      },
+      "methods": [
+        {
+          "bytes": 504492,
+          "cmp": true,
+          "method": "HALO .halo safetensors-weight",
+          "pack_seconds": 0.768,
+          "ratio_vs_raw": 1.182227,
+          "scope": "real HALO container",
+          "unpack_seconds": 0.112,
+          "verify": true,
+          "verify_seconds": 0.649
+        },
+        {
+          "bytes": 546258,
+          "method": "7z -mx=9 solid",
+          "ratio_vs_raw": 1.091836,
+          "scope": "original safetensors bytes",
+          "seconds": 0.072,
+          "verify": true
+        },
+        {
+          "bytes": 546552,
+          "method": "xz -9e",
+          "ratio_vs_raw": 1.091248,
+          "scope": "original safetensors bytes",
+          "seconds": 0.18,
+          "verify": true
+        },
+        {
+          "bytes": 554182,
+          "method": "zip -9",
+          "ratio_vs_raw": 1.076224,
+          "scope": "original safetensors bytes",
+          "seconds": 0.038,
+          "verify": true
+        },
+        {
+          "bytes": 554455,
+          "method": "gzip -9",
+          "ratio_vs_raw": 1.075694,
+          "scope": "original safetensors bytes",
+          "seconds": 0.026,
+          "verify": true
+        },
+        {
+          "bytes": 555140,
+          "method": "zstd -19",
+          "ratio_vs_raw": 1.074367,
+          "scope": "original safetensors bytes",
+          "seconds": 0.139,
+          "verify": true
+        },
+        {
+          "bytes": 555443,
+          "method": "rar -m5",
+          "ratio_vs_raw": 1.073781,
+          "scope": "original safetensors bytes",
+          "seconds": 0.07,
+          "verify": true
+        },
+        {
+          "bytes": 565638,
+          "method": "bzip2 -9",
+          "ratio_vs_raw": 1.054427,
+          "scope": "original safetensors bytes",
+          "seconds": 0.057,
+          "verify": true
+        }
+      ],
+      "name": "whisper-tiny-LoRA-1104",
+      "path": "/home/admin/halo/benchmarks/corpora/real-safetensors-lora/whisper-tiny-lora-adapter_model.safetensors",
+      "raw_bytes": 596424,
+      "sha256": "361f4198878b72b400949504a9613e91d430f546f8582b73fa4a5481dccbc0e7",
+      "source": "https://huggingface.co/Heng666/whisper-tiny-LoRA-1104/blob/main/adapter_model.safetensors"
+    },
+    {
+      "best_classical": {
+        "bytes": 2355117,
+        "method": "7z -mx=9 solid",
+        "ratio_vs_raw": 1.095847,
+        "scope": "original safetensors bytes",
+        "seconds": 0.232,
+        "verify": true
+      },
+      "download": "https://huggingface.co/usasha/Falcon-H1-Tiny-90M-lora/resolve/main/adapter_model.safetensors",
+      "halo": {
+        "bytes": 2169020,
+        "cmp": true,
+        "method": "HALO .halo safetensors-weight",
+        "pack_seconds": 1.152,
+        "ratio_vs_raw": 1.189868,
+        "scope": "real HALO container",
+        "unpack_seconds": 0.13,
+        "verify": true,
+        "verify_seconds": 0.672
+      },
+      "halo_win_vs_best_classical": {
+        "bytes": 186097,
+        "ratio": 1.085798
+      },
+      "methods": [
+        {
+          "bytes": 2169020,
+          "cmp": true,
+          "method": "HALO .halo safetensors-weight",
+          "pack_seconds": 1.152,
+          "ratio_vs_raw": 1.189868,
+          "scope": "real HALO container",
+          "unpack_seconds": 0.13,
+          "verify": true,
+          "verify_seconds": 0.672
+        },
+        {
+          "bytes": 2355117,
+          "method": "7z -mx=9 solid",
+          "ratio_vs_raw": 1.095847,
+          "scope": "original safetensors bytes",
+          "seconds": 0.232,
+          "verify": true
+        },
+        {
+          "bytes": 2356560,
+          "method": "xz -9e",
+          "ratio_vs_raw": 1.095176,
+          "scope": "original safetensors bytes",
+          "seconds": 0.632,
+          "verify": true
+        },
+        {
+          "bytes": 2399606,
+          "method": "zip -9",
+          "ratio_vs_raw": 1.07553,
+          "scope": "original safetensors bytes",
+          "seconds": 0.099,
+          "verify": true
+        },
+        {
+          "bytes": 2403807,
+          "method": "rar -m5",
+          "ratio_vs_raw": 1.07365,
+          "scope": "original safetensors bytes",
+          "seconds": 0.185,
+          "verify": true
+        },
+        {
+          "bytes": 2406316,
+          "method": "gzip -9",
+          "ratio_vs_raw": 1.072531,
+          "scope": "original safetensors bytes",
+          "seconds": 0.105,
+          "verify": true
+        },
+        {
+          "bytes": 2408997,
+          "method": "zstd -19",
+          "ratio_vs_raw": 1.071337,
+          "scope": "original safetensors bytes",
+          "seconds": 0.431,
+          "verify": true
+        },
+        {
+          "bytes": 2441219,
+          "method": "bzip2 -9",
+          "ratio_vs_raw": 1.057196,
+          "scope": "original safetensors bytes",
+          "seconds": 0.245,
+          "verify": true
+        }
+      ],
+      "name": "Falcon-H1-Tiny-90M-lora",
+      "path": "/home/admin/halo/benchmarks/corpora/real-safetensors-lora/falcon-h1-tiny-90m-lora-adapter_model.safetensors",
+      "raw_bytes": 2580848,
+      "sha256": "5e829fed3bbae21c106851bb07e3b44f11ac6a3680589fd7a49534c4fc07df82",
+      "source": "https://huggingface.co/usasha/Falcon-H1-Tiny-90M-lora/blob/main/adapter_model.safetensors"
+    },
+    {
+      "best_classical": {
+        "bytes": 274341,
+        "method": "7z -mx=9 solid",
+        "ratio_vs_raw": 1.098983,
+        "scope": "original safetensors bytes",
+        "seconds": 0.052,
+        "verify": true
+      },
+      "download": "https://huggingface.co/Heng666/whisper-tiny-LoRA-1110/resolve/main/adapter_model.safetensors",
+      "halo": {
+        "bytes": 253121,
+        "cmp": true,
+        "method": "HALO .halo safetensors-weight",
+        "pack_seconds": 0.708,
+        "ratio_vs_raw": 1.191114,
+        "scope": "real HALO container",
+        "unpack_seconds": 0.106,
+        "verify": true,
+        "verify_seconds": 0.621
+      },
+      "halo_win_vs_best_classical": {
+        "bytes": 21220,
+        "ratio": 1.083833
+      },
+      "methods": [
+        {
+          "bytes": 253121,
+          "cmp": true,
+          "method": "HALO .halo safetensors-weight",
+          "pack_seconds": 0.708,
+          "ratio_vs_raw": 1.191114,
+          "scope": "real HALO container",
+          "unpack_seconds": 0.106,
+          "verify": true,
+          "verify_seconds": 0.621
+        },
+        {
+          "bytes": 274341,
+          "method": "7z -mx=9 solid",
+          "ratio_vs_raw": 1.098983,
+          "scope": "original safetensors bytes",
+          "seconds": 0.052,
+          "verify": true
+        },
+        {
+          "bytes": 274352,
+          "method": "xz -9e",
+          "ratio_vs_raw": 1.098939,
+          "scope": "original safetensors bytes",
+          "seconds": 0.116,
+          "verify": true
+        },
+        {
+          "bytes": 277822,
+          "method": "gzip -9",
+          "ratio_vs_raw": 1.085213,
+          "scope": "original safetensors bytes",
+          "seconds": 0.025,
+          "verify": true
+        },
+        {
+          "bytes": 278117,
+          "method": "zstd -19",
+          "ratio_vs_raw": 1.084062,
+          "scope": "original safetensors bytes",
+          "seconds": 0.102,
+          "verify": true
+        },
+        {
+          "bytes": 278226,
+          "method": "zip -9",
+          "ratio_vs_raw": 1.083637,
+          "scope": "original safetensors bytes",
+          "seconds": 0.025,
+          "verify": true
+        },
+        {
+          "bytes": 278684,
+          "method": "rar -m5",
+          "ratio_vs_raw": 1.081856,
+          "scope": "original safetensors bytes",
+          "seconds": 0.035,
+          "verify": true
+        },
+        {
+          "bytes": 284673,
+          "method": "bzip2 -9",
+          "ratio_vs_raw": 1.059096,
+          "scope": "original safetensors bytes",
+          "seconds": 0.044,
+          "verify": true
+        }
+      ],
+      "name": "whisper-tiny-LoRA-1110",
+      "path": "/home/admin/halo/benchmarks/corpora/real-safetensors-lora/whisper-tiny-lora-1110-adapter_model.safetensors",
+      "raw_bytes": 301496,
+      "sha256": "a9914f62f74199ee19948e5db0ba9a6eb077726d4c02cceeba64c4056c63130e",
+      "source": "https://huggingface.co/Heng666/whisper-tiny-LoRA-1110/blob/main/adapter_model.safetensors"
+    },
+    {
+      "best_classical": {
+        "bytes": 1087971,
+        "method": "7z -mx=9 solid",
+        "ratio_vs_raw": 1.093353,
+        "scope": "original safetensors bytes",
+        "seconds": 0.115,
+        "verify": true
+      },
+      "download": "https://huggingface.co/Chryslerx10/t5-small-amazon-reviews-summarization-finetuned-8bit-lora/resolve/main/adapter_model.safetensors",
+      "halo": {
+        "bytes": 990969,
+        "cmp": true,
+        "method": "HALO .halo safetensors-weight",
+        "pack_seconds": 0.86,
+        "ratio_vs_raw": 1.200377,
+        "scope": "real HALO container",
+        "unpack_seconds": 0.106,
+        "verify": true,
+        "verify_seconds": 0.655
+      },
+      "halo_win_vs_best_classical": {
+        "bytes": 97002,
+        "ratio": 1.097886
+      },
+      "methods": [
+        {
+          "bytes": 990969,
+          "cmp": true,
+          "method": "HALO .halo safetensors-weight",
+          "pack_seconds": 0.86,
+          "ratio_vs_raw": 1.200377,
+          "scope": "real HALO container",
+          "unpack_seconds": 0.106,
+          "verify": true,
+          "verify_seconds": 0.655
+        },
+        {
+          "bytes": 1087971,
+          "method": "7z -mx=9 solid",
+          "ratio_vs_raw": 1.093353,
+          "scope": "original safetensors bytes",
+          "seconds": 0.115,
+          "verify": true
+        },
+        {
+          "bytes": 1090228,
+          "method": "xz -9e",
+          "ratio_vs_raw": 1.091089,
+          "scope": "original safetensors bytes",
+          "seconds": 0.313,
+          "verify": true
+        },
+        {
+          "bytes": 1097462,
+          "method": "zip -9",
+          "ratio_vs_raw": 1.083897,
+          "scope": "original safetensors bytes",
+          "seconds": 0.06,
+          "verify": true
+        },
+        {
+          "bytes": 1099329,
+          "method": "gzip -9",
+          "ratio_vs_raw": 1.082056,
+          "scope": "original safetensors bytes",
+          "seconds": 0.07,
+          "verify": true
+        },
+        {
+          "bytes": 1100992,
+          "method": "zstd -19",
+          "ratio_vs_raw": 1.080422,
+          "scope": "original safetensors bytes",
+          "seconds": 0.215,
+          "verify": true
+        },
+        {
+          "bytes": 1102606,
+          "method": "rar -m5",
+          "ratio_vs_raw": 1.07884,
+          "scope": "original safetensors bytes",
+          "seconds": 0.091,
+          "verify": true
+        },
+        {
+          "bytes": 1127667,
+          "method": "bzip2 -9",
+          "ratio_vs_raw": 1.054865,
+          "scope": "original safetensors bytes",
+          "seconds": 0.129,
+          "verify": true
+        }
+      ],
+      "name": "t5-small-amazon-8bit-lora",
+      "path": "/home/admin/halo/benchmarks/corpora/real-safetensors-lora/t5-small-amazon-8bit-lora-adapter_model.safetensors",
+      "raw_bytes": 1189536,
+      "sha256": "3720678c0a6d0b77bcb8e805d9ca2719a236269879ff3eefa036fea4acd2d5dc",
+      "source": "https://huggingface.co/Chryslerx10/t5-small-amazon-reviews-summarization-finetuned-8bit-lora/blob/main/adapter_model.safetensors"
+    },
+    {
+      "best_classical": {
+        "bytes": 64348644,
+        "method": "7z -mx=9 solid",
+        "ratio_vs_raw": 1.094507,
+        "scope": "original safetensors bytes",
+        "seconds": 10.727,
+        "verify": true
+      },
+      "download": "https://huggingface.co/igorktech/talant-tiny-extra/resolve/main/adapter_model.safetensors",
+      "halo": {
+        "bytes": 59193873,
+        "cmp": true,
+        "method": "HALO .halo safetensors-weight",
+        "pack_seconds": 25.24,
+        "ratio_vs_raw": 1.18982,
+        "scope": "real HALO container",
+        "unpack_seconds": 0.923,
+        "verify": true,
+        "verify_seconds": 1.423
+      },
+      "halo_win_vs_best_classical": {
+        "bytes": 5154771,
+        "ratio": 1.087083
+      },
+      "methods": [
+        {
+          "bytes": 59193873,
+          "cmp": true,
+          "method": "HALO .halo safetensors-weight",
+          "pack_seconds": 25.24,
+          "ratio_vs_raw": 1.18982,
+          "scope": "real HALO container",
+          "unpack_seconds": 0.923,
+          "verify": true,
+          "verify_seconds": 1.423
+        },
+        {
+          "bytes": 64348644,
+          "method": "7z -mx=9 solid",
+          "ratio_vs_raw": 1.094507,
+          "scope": "original safetensors bytes",
+          "seconds": 10.727,
+          "verify": true
+        },
+        {
+          "bytes": 64355864,
+          "method": "xz -9e",
+          "ratio_vs_raw": 1.094384,
+          "scope": "original safetensors bytes",
+          "seconds": 29.86,
+          "verify": true
+        },
+        {
+          "bytes": 65088661,
+          "method": "zip -9",
+          "ratio_vs_raw": 1.082063,
+          "scope": "original safetensors bytes",
+          "seconds": 2.492,
+          "verify": true
+        },
+        {
+          "bytes": 65089416,
+          "method": "gzip -9",
+          "ratio_vs_raw": 1.08205,
+          "scope": "original safetensors bytes",
+          "seconds": 3.267,
+          "verify": true
+        },
+        {
+          "bytes": 65312302,
+          "method": "zstd -19",
+          "ratio_vs_raw": 1.078358,
+          "scope": "original safetensors bytes",
+          "seconds": 19.609,
+          "verify": true
+        },
+        {
+          "bytes": 65354769,
+          "method": "rar -m5",
+          "ratio_vs_raw": 1.077657,
+          "scope": "original safetensors bytes",
+          "seconds": 3.965,
+          "verify": true
+        },
+        {
+          "bytes": 67504843,
+          "method": "bzip2 -9",
+          "ratio_vs_raw": 1.043333,
+          "scope": "original safetensors bytes",
+          "seconds": 6.672,
+          "verify": true
+        }
+      ],
+      "name": "talant-tiny-extra",
+      "path": "/home/admin/halo/benchmarks/corpora/real-safetensors-lora/talant-tiny-extra-adapter_model.safetensors",
+      "raw_bytes": 70430032,
+      "sha256": "c7a9099fb8f6a9dcbbfa86bce2f42f22143dbe2c9739a4b4e705eb261168231b",
+      "source": "https://huggingface.co/igorktech/talant-tiny-extra/blob/main/adapter_model.safetensors"
+    },
+    {
+      "best_classical": {
+        "bytes": 88321800,
+        "method": "xz -9e",
+        "ratio_vs_raw": 1.101739,
+        "scope": "original safetensors bytes",
+        "seconds": 45.487,
+        "verify": true
+      },
+      "download": "https://huggingface.co/JP30/plateforme-ia-lora/resolve/main/adapter_model.safetensors",
+      "halo": {
+        "bytes": 81818450,
+        "cmp": true,
+        "method": "HALO .halo safetensors-weight",
+        "pack_seconds": 36.009,
+        "ratio_vs_raw": 1.189311,
+        "scope": "real HALO container",
+        "unpack_seconds": 1.171,
+        "verify": true,
+        "verify_seconds": 1.664
+      },
+      "halo_win_vs_best_classical": {
+        "bytes": 6503350,
+        "ratio": 1.079485
+      },
+      "methods": [
+        {
+          "bytes": 81818450,
+          "cmp": true,
+          "method": "HALO .halo safetensors-weight",
+          "pack_seconds": 36.009,
+          "ratio_vs_raw": 1.189311,
+          "scope": "real HALO container",
+          "unpack_seconds": 1.171,
+          "verify": true,
+          "verify_seconds": 1.664
+        },
+        {
+          "bytes": 88321800,
+          "method": "xz -9e",
+          "ratio_vs_raw": 1.101739,
+          "scope": "original safetensors bytes",
+          "seconds": 45.487,
+          "verify": true
+        },
+        {
+          "bytes": 88469634,
+          "method": "7z -mx=9 solid",
+          "ratio_vs_raw": 1.099898,
+          "scope": "original safetensors bytes",
+          "seconds": 16.984,
+          "verify": true
+        },
+        {
+          "bytes": 90012052,
+          "method": "gzip -9",
+          "ratio_vs_raw": 1.08105,
+          "scope": "original safetensors bytes",
+          "seconds": 4.427,
+          "verify": true
+        },
+        {
+          "bytes": 90048555,
+          "method": "zip -9",
+          "ratio_vs_raw": 1.080612,
+          "scope": "original safetensors bytes",
+          "seconds": 3.435,
+          "verify": true
+        },
+        {
+          "bytes": 90148693,
+          "method": "zstd -19",
+          "ratio_vs_raw": 1.079412,
+          "scope": "original safetensors bytes",
+          "seconds": 26.738,
+          "verify": true
+        },
+        {
+          "bytes": 90372932,
+          "method": "rar -m5",
+          "ratio_vs_raw": 1.076733,
+          "scope": "original safetensors bytes",
+          "seconds": 5.586,
+          "verify": true
+        },
+        {
+          "bytes": 92679270,
+          "method": "bzip2 -9",
+          "ratio_vs_raw": 1.049939,
+          "scope": "original safetensors bytes",
+          "seconds": 9.193,
+          "verify": true
+        }
+      ],
+      "name": "plateforme-ia-lora",
+      "path": "/home/admin/halo/benchmarks/corpora/real-safetensors-lora/plateforme-ia-lora-adapter_model.safetensors",
+      "raw_bytes": 97307544,
+      "sha256": "b2a782c7f9ee1e7785cb5bc31a8a9d5e5d539728222763bf821d6c57101369a6",
+      "source": "https://huggingface.co/JP30/plateforme-ia-lora/blob/main/adapter_model.safetensors"
+    },
+    {
+      "best_classical": {
+        "bytes": 220308624,
+        "method": "xz -9e",
+        "ratio_vs_raw": 1.097985,
+        "scope": "original safetensors bytes",
+        "seconds": 125.073,
+        "verify": true
+      },
+      "download": "https://huggingface.co/1musty/tiny-aya-earth-em-code-en-code-insecure-seed_0/resolve/main/adapter_model.safetensors",
+      "halo": {
+        "bytes": 202704749,
+        "cmp": true,
+        "method": "HALO .halo safetensors-weight",
+        "pack_seconds": 88.681,
+        "ratio_vs_raw": 1.19334,
+        "scope": "real HALO container",
+        "unpack_seconds": 2.863,
+        "verify": true,
+        "verify_seconds": 3.307
+      },
+      "halo_win_vs_best_classical": {
+        "bytes": 17603875,
+        "ratio": 1.086845
+      },
+      "methods": [
+        {
+          "bytes": 202704749,
+          "cmp": true,
+          "method": "HALO .halo safetensors-weight",
+          "pack_seconds": 88.681,
+          "ratio_vs_raw": 1.19334,
+          "scope": "real HALO container",
+          "unpack_seconds": 2.863,
+          "verify": true,
+          "verify_seconds": 3.307
+        },
+        {
+          "bytes": 220308624,
+          "method": "xz -9e",
+          "ratio_vs_raw": 1.097985,
+          "scope": "original safetensors bytes",
+          "seconds": 125.073,
+          "verify": true
+        },
+        {
+          "bytes": 220369445,
+          "method": "7z -mx=9 solid",
+          "ratio_vs_raw": 1.097682,
+          "scope": "original safetensors bytes",
+          "seconds": 50.821,
+          "verify": true
+        },
+        {
+          "bytes": 223233738,
+          "method": "gzip -9",
+          "ratio_vs_raw": 1.083598,
+          "scope": "original safetensors bytes",
+          "seconds": 11.211,
+          "verify": true
+        },
+        {
+          "bytes": 223331625,
+          "method": "zip -9",
+          "ratio_vs_raw": 1.083123,
+          "scope": "original safetensors bytes",
+          "seconds": 8.626,
+          "verify": true
+        },
+        {
+          "bytes": 223650193,
+          "method": "zstd -19",
+          "ratio_vs_raw": 1.08158,
+          "scope": "original safetensors bytes",
+          "seconds": 69.171,
+          "verify": true
+        },
+        {
+          "bytes": 224133320,
+          "method": "rar -m5",
+          "ratio_vs_raw": 1.079249,
+          "scope": "original safetensors bytes",
+          "seconds": 14.278,
+          "verify": true
+        },
+        {
+          "bytes": 231023656,
+          "method": "bzip2 -9",
+          "ratio_vs_raw": 1.04706,
+          "scope": "original safetensors bytes",
+          "seconds": 22.972,
+          "verify": true
+        }
+      ],
+      "name": "tiny-aya-earth-em-code",
+      "path": "/home/admin/halo/benchmarks/corpora/real-safetensors-lora/tiny-aya-earth-em-code-adapter_model.safetensors",
+      "raw_bytes": 241895584,
+      "sha256": "6b4387ea3aa9e6fadcab40d665da7f3e89a8e41d46b139e42066a11204c5b82e",
+      "source": "https://huggingface.co/1musty/tiny-aya-earth-em-code-en-code-insecure-seed_0/blob/main/adapter_model.safetensors"
+    },
+    {
+      "best_classical": {
+        "bytes": 220483412,
+        "method": "xz -9e",
+        "ratio_vs_raw": 1.097115,
+        "scope": "original safetensors bytes",
+        "seconds": 124.189,
+        "verify": true
+      },
+      "download": "https://huggingface.co/crosslingual-em/tiny-aya-water-em-medical-en-medical-insecure-seed_2/resolve/main/adapter_model.safetensors",
+      "halo": {
+        "bytes": 202819742,
+        "cmp": true,
+        "method": "HALO .halo safetensors-weight",
+        "pack_seconds": 88.786,
+        "ratio_vs_raw": 1.192663,
+        "scope": "real HALO container",
+        "unpack_seconds": 2.843,
+        "verify": true,
+        "verify_seconds": 3.248
+      },
+      "halo_win_vs_best_classical": {
+        "bytes": 17663670,
+        "ratio": 1.08709
+      },
+      "methods": [
+        {
+          "bytes": 202819742,
+          "cmp": true,
+          "method": "HALO .halo safetensors-weight",
+          "pack_seconds": 88.786,
+          "ratio_vs_raw": 1.192663,
+          "scope": "real HALO container",
+          "unpack_seconds": 2.843,
+          "verify": true,
+          "verify_seconds": 3.248
+        },
+        {
+          "bytes": 220483412,
+          "method": "xz -9e",
+          "ratio_vs_raw": 1.097115,
+          "scope": "original safetensors bytes",
+          "seconds": 124.189,
+          "verify": true
+        },
+        {
+          "bytes": 220599859,
+          "method": "7z -mx=9 solid",
+          "ratio_vs_raw": 1.096536,
+          "scope": "original safetensors bytes",
+          "seconds": 52.71,
+          "verify": true
+        },
+        {
+          "bytes": 223404343,
+          "method": "gzip -9",
+          "ratio_vs_raw": 1.08277,
+          "scope": "original safetensors bytes",
+          "seconds": 11.128,
+          "verify": true
+        },
+        {
+          "bytes": 223495368,
+          "method": "zip -9",
+          "ratio_vs_raw": 1.082329,
+          "scope": "original safetensors bytes",
+          "seconds": 8.559,
+          "verify": true
+        },
+        {
+          "bytes": 223835118,
+          "method": "zstd -19",
+          "ratio_vs_raw": 1.080686,
+          "scope": "original safetensors bytes",
+          "seconds": 69.009,
+          "verify": true
+        },
+        {
+          "bytes": 224318803,
+          "method": "rar -m5",
+          "ratio_vs_raw": 1.078356,
+          "scope": "original safetensors bytes",
+          "seconds": 15.665,
+          "verify": true
+        },
+        {
+          "bytes": 231142729,
+          "method": "bzip2 -9",
+          "ratio_vs_raw": 1.04652,
+          "scope": "original safetensors bytes",
+          "seconds": 22.868,
+          "verify": true
+        }
+      ],
+      "name": "tiny-aya-water-em-medical",
+      "path": "/home/admin/halo/benchmarks/corpora/real-safetensors-lora/tiny-aya-water-em-medical-adapter_model.safetensors",
+      "raw_bytes": 241895584,
+      "sha256": "522eb27f93bc4fad04f17d9442ed7233fdf1ce431b377b67c29f096879d7cd8f",
+      "source": "https://huggingface.co/crosslingual-em/tiny-aya-water-em-medical-en-medical-insecure-seed_2/blob/main/adapter_model.safetensors"
+    }
+  ],
+  "focused_recheck": {
+    "all_verify_ok": true,
+    "codec": "safetensors-weight",
+    "date": "2026-07-07",
+    "input": "benchmarks/corpora/real-safetensors-lora/whisper-tiny-lora-1110-adapter_model.safetensors",
+    "python_used": false,
+    "raw_bytes": 301496,
+    "best_classical": {
+      "method": "7z a",
+      "size": 274422
+    },
+    "halo": {
+      "method": "halo_cli pack --codec safetensors-weight",
+      "size": 252992,
+      "verify": true
+    },
+    "tool": "native/halo_bench_weight.cpp"
+  },
+  "verdict": "HALO safetensors-weight wins on an 8-file public LoRA safetensors corpus against installed daily-use baselines; optimizer-state coverage is still missing"
+}
