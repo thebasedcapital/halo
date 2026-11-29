@@ -6,7 +6,7 @@
 
 **Zero-dependency, pure-integer C++20 lossless compression for AI model families (Safetensors & GGUF), codebases, and live MCP agent access.**
 
-[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#build-from-source)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#build-from-source-linux--macos)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-2ea44f?style=flat-square)](#architecture--how-it-works)
 [![Floating Point](https://img.shields.io/badge/codec%20floats-0-8957e5?style=flat-square)](#cross-hardware-determinism)
 [![Integrity](https://img.shields.io/badge/restore-100%25%20SHA--256%20bit--exact-1f6feb?style=flat-square)](#security--integrity)
