@@ -359,6 +359,7 @@ void test_cli(const fs::path& cli, const Bytes& elf_seed) {
         }
     }
 }
+#if !defined(__linux__)
 Bytes synthetic_elf64() {
     Bytes elf(0x400, 0);
     elf[0] = 0x7F; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
@@ -392,6 +393,7 @@ Bytes synthetic_elf64() {
     }
     return elf;
 }
+#endif
 
 } // namespace
 

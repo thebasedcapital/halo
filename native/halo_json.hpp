@@ -412,11 +412,13 @@ private:
                 }
             }
             double result;
+#if !defined(_LIBCPP_VERSION)
             const auto converted = std::from_chars(token.data(), end, result);
             if (converted.ec == std::errc{}) return result;
-            // from_chars reports both underflow and overflow as out_of_range.
+#endif
+            // from_chars reports both underflow and overflow as out_of_range
+            // (and Apple libc++ deletes floating-point from_chars).
             // The historical parser accepts underflow (including signed zero).
-            // Only this exceptional path needs a null-terminated token copy.
             const std::string terminated(token);
             result = std::strtod(terminated.c_str(), nullptr);
             if (!std::isfinite(result)) throw out_of_range("JSON number overflow");
