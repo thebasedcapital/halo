@@ -13,6 +13,7 @@
 #include "halo_container_lane.hpp"
 #include "halo_core.hpp"
 #include "halo_deflate_replay.hpp"
+#include "halo_fastq_codec.hpp"
 #include "halo_json.hpp"
 #include "halo_lzma.hpp"
 #include "halo_mcp.hpp"
@@ -137,6 +138,7 @@ const Target kTargets[] = {
     {"json", fuzz_json},
     {"mcp", fuzz_mcp},
     {"mover", [](Bytes d) { (void)halo::mover::decode_section(d); }},
+    {"hfq1", [](Bytes d) { (void)halo::bio::decode_payload(d); }},
     {"lavector", [](Bytes d) { (void)halo::pgm::LaVector::deserialize(d); }},
     {"binary-fuse", [](Bytes d) { (void)halo::BinaryFuse8::deserialize(d); }},
 };
