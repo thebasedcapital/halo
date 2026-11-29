@@ -37,6 +37,8 @@ jobs:
               "native/halo_gguf_weight_codec.cpp",
               "native/halo_fastq_codec.hpp",
               "native/halo_fastq_codec.cpp",
+              "native/halo_vcf_codec.hpp",
+              "native/halo_vcf_codec.cpp",
               "native/halo_zstd.cpp",
               "native/halo_cm3.cpp",
               "native/halo_crypto.cpp",
@@ -68,7 +70,7 @@ jobs:
         run: |
           cmake --build build -j --target \
             halo_cli halo_archive_cli halo_container_cli halo_core_cli \
-            halo_hsn3_test halo_hfq1_test halo_crypto_test halo_zstd_test \
+            halo_hsn3_test halo_hfq1_test halo_hvc1_test halo_crypto_test halo_zstd_test \
             halo_lrc_fuse_test halo_mover_test halo_json_test \
             halo_deflate_replay_test halo_bcj_test \
             halo_container_malformed_smoke halo_living_archive_test \
@@ -104,6 +106,7 @@ jobs:
           ./build/halo_cli --help >/dev/null
           ./build/halo_hsn3_test
           ./build/halo_hfq1_test
+          ./build/halo_hvc1_test
           ./build/halo_crypto_test tests/fixtures/crypto
           ./build/halo_zstd_test
           ./build/halo_lrc_fuse_test

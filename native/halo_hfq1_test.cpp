@@ -448,6 +448,50 @@ void run_bench(const fs::path& path) {
               << " reordered=" << (st.reordered ? 1 : 0) << "\n";
 }
 
+void test_paired_and_streaming() {
+    // 1. Paired-end R1 -> R2 cross-mate delta (ENA /1->/2 + Casava 1:->2: + zero-perm-bytes inheritance)
+    std::string r1, r2;
+    std::string ref(4000, 'A');
+    std::uint64_t rng = 0x123456789ABCDEF0ULL;
+    static constexpr char kBases[4] = {'A', 'C', 'G', 'T'};
+    for (std::size_t i = 0; i < ref.size(); ++i) {
+        rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+        ref[i] = kBases[(rng >> 62) & 3U];
+    }
+    for (int i = 0; i < 600; ++i) {
+        rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+        const std::size_t pos = static_cast<std::size_t>((rng >> 32) % 3500U);
+        const std::string s1 = ref.substr(pos, 120);
+        const std::string s2 = ref.substr(pos + 200, 120);
+        const std::string q(120, 'F');
+        r1 += "@ERR999." + std::to_string(i + 1) + " A00537:1:FC:1:1101:" + std::to_string(1000 + i) + ":2000/1\n" + s1 + "\n+\n" + q + "\n";
+        r2 += "@ERR999." + std::to_string(i + 1) + " A00537:1:FC:1:1101:" + std::to_string(1000 + i) + ":2000/2\n" + s2 + "\n+\n" + q + "\n";
+    }
+    const Bytes b1(r1.begin(), r1.end());
+    const Bytes b2(r2.begin(), r2.end());
+    const Bytes standalone = halo::bio::encode_payload(b2);
+    const Bytes paired = halo::bio::encode_paired_payload(b2, b1);
+    const Bytes dec2 = halo::bio::decode_paired_payload(paired, b1);
+    if (dec2 != b2) throw std::runtime_error("paired-end R2 decode mismatch");
+    if (paired.size() >= standalone.size()) {
+        throw std::runtime_error("paired-end R2 did not shrink vs standalone");
+    }
+
+    // 2. Record-aligned multi-chunk streaming splitter
+    const auto spans = halo::bio::plan_bio_chunks(b1, 32768U);
+    if (spans.size() < 3U) throw std::runtime_error("plan_bio_chunks expected >=3 chunks");
+    Bytes rebuilt;
+    for (const auto& [off, len] : spans) {
+        const Bytes slice(b1.begin() + static_cast<std::ptrdiff_t>(off),
+                          b1.begin() + static_cast<std::ptrdiff_t>(off + len));
+        const Bytes enc = halo::bio::encode_payload(slice);
+        const Bytes dec = halo::bio::decode_payload(enc);
+        if (dec != slice) throw std::runtime_error("chunked FASTQ slice decode mismatch");
+        rebuilt.insert(rebuilt.end(), dec.begin(), dec.end());
+    }
+    if (rebuilt != b1) throw std::runtime_error("recombined multi-chunk FASTQ mismatch");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -459,6 +503,7 @@ int main(int argc, char** argv) {
         test_fastq_variants();
         test_fasta_variants();
         test_gzip_and_bgzf_variants();
+        test_paired_and_streaming();
         test_hostile_and_fuzz_inputs();
         if (argc >= 2) {
             run_cli_integration(argv[1]);

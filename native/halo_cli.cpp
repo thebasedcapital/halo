@@ -18,7 +18,7 @@ namespace {
 
 void usage() {
     std::cerr << "usage:\n"
-              << "  halo_cli pack SOURCE OUT.halo [--profile hot|agent|archival|archive|max|dataset|checkpoint] [--codec auto|raw|cm|cm2|cm3|cm4|bcj-cm3|bcj-cm4|llm-ac-det|llm-ac-det2|llm-ac-det2-adapt|gguf-weight|safetensors-weight|bio-fastq] [--kv-quarot] [--model MODEL.gguf] [--device cpu|cuda] [--password PASS] [--parity on|off] [--index] [--substr-index] [--hsem [--hsem-mode rabitq2|rabitq1|blockquant2|flyhash|int8]]\n"
+              << "  halo_cli pack SOURCE OUT.halo [--profile hot|agent|archival|archive|max|dataset|checkpoint] [--codec auto|raw|cm|cm2|cm3|cm4|bcj-cm3|bcj-cm4|llm-ac-det|llm-ac-det2|llm-ac-det2-adapt|gguf-weight|safetensors-weight|bio-fastq|bio-vcf] [--kv-quarot] [--model MODEL.gguf] [--device cpu|cuda] [--password PASS] [--parity on|off] [--index] [--substr-index] [--hsem [--hsem-mode rabitq2|rabitq1|blockquant2|flyhash|int8]]\n"
               << "  halo_cli append ARCHIVE.halo SOURCE [--prefix DIR] [--parity on|off] [--password PASS] [--delta-depth N]\n"
               << "  halo_cli lineage ARCHIVE.halo [--json] [--password PASS]\n"
               << "  halo_cli unpack ARCHIVE.halo OUT_DIR [--overwrite] [--device cpu|cuda] [--password PASS]\n"

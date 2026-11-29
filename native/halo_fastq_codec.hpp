@@ -2,15 +2,28 @@
 
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace halo::bio {
 
-// Fast content detector for plain FASTQ, plain FASTA, or gzip/BGZF-wrapped FASTQ/FASTA.
+// Fast content detector for plain FASTQ, plain FASTA, or gzip/BGZF-wrapped FASTQ/FASTA
+// (bounded to single-chunk HFQ1 size limit).
 [[nodiscard]] bool is_bio_candidate(std::span<const std::uint8_t> data);
+
+// Prefix-only detector with no total-file-size cap, for zero-copy mmap multi-GB streaming.
+[[nodiscard]] bool is_bio_stream_candidate(std::span<const std::uint8_t> data);
 
 // Returns true iff data begins with a gzip member wrapping FASTQ or FASTA content.
 [[nodiscard]] bool is_gzip_bio_candidate(std::span<const std::uint8_t> data);
+
+// Plan record-aligned (offset, length) chunk spans for large plain FASTQ/FASTA streams.
+// Returns a single full-file span when data.size() <= target_chunk_bytes or when input is gzip-wrapped.
+// Returns empty vector if plain FASTQ/FASTA structure is violated mid-file.
+[[nodiscard]] std::vector<std::pair<std::size_t, std::size_t>> plan_bio_chunks(
+    std::span<const std::uint8_t> data,
+    std::size_t target_chunk_bytes = 64ULL * 1024ULL * 1024ULL
+);
 
 // Pure-integer statistics breakdown for HFQ1 encoding (no floating-point types).
 struct EncodeStats {
@@ -42,5 +55,18 @@ struct EncodeStats {
 // Decode an HFQ1 payload back to the exact original bytes (100% SHA-256 bit-identical).
 // All lengths, indices, and allocations are bounds-checked for hostile/fuzzed inputs.
 [[nodiscard]] std::vector<std::uint8_t> decode_payload(std::span<const std::uint8_t> payload);
+
+// Paired-end R1 -> R2 cross-mate delta codec (HFQ1 Mode 4):
+// Delta-codes R2 headers against R1 and inherits R1's locus-sorted read permutation
+// (0 permutation bytes stored for R2), restoring R2 100% SHA-256 bit-identically.
+[[nodiscard]] std::vector<std::uint8_t> encode_paired_payload(
+    std::span<const std::uint8_t> r2_data,
+    std::span<const std::uint8_t> r1_data
+);
+
+[[nodiscard]] std::vector<std::uint8_t> decode_paired_payload(
+    std::span<const std::uint8_t> payload,
+    std::span<const std::uint8_t> r1_data
+);
 
 }  // namespace halo::bio

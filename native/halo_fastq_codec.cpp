@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <optional>
 #include <span>
@@ -32,13 +33,18 @@ using View = std::span<const std::uint8_t>;
 constexpr std::uint8_t kModeFastq = 0;
 constexpr std::uint8_t kModeFasta = 1;
 constexpr std::uint8_t kModeGzip = 2;
+constexpr std::uint8_t kModeMultiBlock = 3;
+constexpr std::uint8_t kModeFastqPaired = 4;
 
 constexpr std::uint64_t kMaxRawBytes = 512ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kMaxStreamRawBytes = 4ULL * 1024ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMaxRecords = 64ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kMaxTemplates = 255U;
 constexpr std::size_t kMaxColsPerTemplate = 64U;
-constexpr std::size_t kMaxGzipMembers = 16384U;
-constexpr std::size_t kMaxGzipRecipesBytes = 32ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxGzipMembers = 262144U;
+constexpr std::size_t kMaxGzipRecipesBytes = 128ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMultiBlockTargetBytes = 64ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxMultiBlocks = 4096U;
 constexpr std::size_t kZstdFastThreshold = 16U * 1024U;
 constexpr std::size_t kDnaLookback = 256U;
 constexpr std::size_t kQualBlockBases = 2U * 1024U * 1024U;
@@ -1490,7 +1496,8 @@ DnaEncoded encode_dna_ordered(
     const std::vector<std::uint32_t>& read_offsets,
     const std::vector<std::uint32_t>& read_lens,
     const std::vector<SyncmerAnchor>& order,
-    bool reordered
+    bool reordered,
+    bool external_perm = false
 ) {
     const std::size_t n = read_lens.size();
     // Build oriented read planes in a compact flat buffer.
@@ -1519,7 +1526,7 @@ DnaEncoded encode_dna_ordered(
     constexpr std::size_t kTableSize = 1U << kTableBits;
     constexpr std::uint32_t kTableMask = static_cast<std::uint32_t>(kTableSize - 1U);
     std::vector<RollingSlot> rtable(kTableSize);
-    const bool allow_dynamic_rc = !reordered;
+    const bool allow_dynamic_rc = !reordered || external_perm;
 
     // Scratch buffer for current oriented read (avoids per-read heap allocations).
     Bytes cur_seq;
@@ -1537,7 +1544,7 @@ DnaEncoded encode_dna_ordered(
         const std::uint32_t rid = a.read_id;
         const std::uint32_t len = read_lens[rid];
         const std::uint8_t* orig = all_bases.data() + read_offsets[rid];
-        bool is_rc = reordered && (a.strand1 != 0U);
+        bool is_rc = reordered && !external_perm && (a.strand1 != 0U);
 
         cur_seq.resize(len);
         if (!is_rc) {
@@ -1749,10 +1756,12 @@ DnaEncoded encode_dna_ordered(
 
     Bytes& out = res.payload;
     const std::uint8_t dna_flags = static_cast<std::uint8_t>(
-        (reordered ? 1U : 0U) | (any_strand_rc ? 2U : 0U));
+        ((reordered && !external_perm) ? 1U : 0U) |
+        (any_strand_rc ? 2U : 0U) |
+        (external_perm ? 4U : 0U));
     put_u8(out, dna_flags);
     if (any_strand_rc) write_blob(out, strand_bits);
-    if (reordered) {
+    if (reordered && !external_perm) {
         // Encode exact permutation perm[j] = order[j].read_id (smallest of bitpack vs delta-zstd)
         const std::size_t perm_start = out.size();
         std::vector<std::uint64_t> perm_vals(n);
@@ -2047,12 +2056,15 @@ Bytes decode_dna_stream(
     std::size_t n,
     std::size_t total_bases,
     const std::vector<std::uint32_t>& read_offsets,
-    const std::vector<std::uint32_t>& read_lens
+    const std::vector<std::uint32_t>& read_lens,
+    const std::vector<std::uint32_t>* external_perm = nullptr
 ) {
     const std::uint8_t dna_flags = r.u8();
-    need((dna_flags & ~3U) == 0U, "invalid DNA flags");
+    need((dna_flags & ~7U) == 0U, "invalid DNA flags");
     const bool reordered = (dna_flags & 1U) != 0U;
     const bool has_strand_bits = (dna_flags & 2U) != 0U;
+    const bool use_ext_perm = (dna_flags & 4U) != 0U;
+    need(!(reordered && use_ext_perm), "conflicting DNA permutation flags");
 
     Bytes strand_bits;
     std::vector<std::uint64_t> perm;
@@ -2071,6 +2083,8 @@ Bytes decode_dna_stream(
             need((seen[id >> 3U] & bit) == 0U, "duplicate index in permutation");
             seen[id >> 3U] |= bit;
         }
+    } else if (use_ext_perm) {
+        need(external_perm != nullptr && external_perm->size() == n, "missing or mismatched external mate permutation");
     }
 
     const Bytes match_flags = read_blob(r, (n + 7U) / 8U);
@@ -2093,8 +2107,11 @@ Bytes decode_dna_stream(
     const Bytes lit_bases = read_base_stream(r, total_bases);
 
     // Decode into original read-order buffer using a ring buffer of last kDnaLookback oriented reads.
+    // Decode into a separate scratch buffer `cur` before swapping into `ring[j & (kDnaLookback - 1)]`
+    // so ref_delta == kDnaLookback never aliases &cur with &ref.
     Bytes out(total_bases, 0U);
     std::array<Bytes, kDnaLookback> ring;
+    Bytes cur;
     Reader sr{shifts_bytes, 0U};
     Reader pr{mm_pos_bytes, 0U};
     std::size_t m_idx = 0;
@@ -2102,11 +2119,11 @@ Bytes decode_dna_stream(
     std::size_t lit_idx = 0;
 
     for (std::size_t j = 0; j < n; ++j) {
-        const std::size_t rid = reordered ? static_cast<std::size_t>(perm[j]) : j;
+        const std::size_t rid = use_ext_perm ? static_cast<std::size_t>((*external_perm)[j])
+                                             : (reordered ? static_cast<std::size_t>(perm[j]) : j);
         const std::uint32_t len = read_lens[rid];
         const bool is_match = ((match_flags[j >> 3U] >> (j & 7U)) & 1U) != 0U;
 
-        Bytes& cur = ring[j & (kDnaLookback - 1U)];
         cur.resize(len);
 
         if (!is_match) {
@@ -2143,6 +2160,7 @@ Bytes decode_dna_stream(
                 const std::uint64_t p = prev_p + delta_p;
                 need(p < ov, "DNA mismatch position out of overlap");
                 prev_p = p;
+                need(diff_idx < mm_diffs.size(), "truncated DNA mismatch diffs");
                 const std::uint8_t xv = mm_diffs[diff_idx++];
                 need(xv >= 1U && xv <= 3U, "invalid DNA mismatch diff");
                 cur[c0 + static_cast<std::size_t>(p)] ^= xv;
@@ -2166,6 +2184,7 @@ Bytes decode_dna_stream(
                 dst[i] = static_cast<std::uint8_t>(3U ^ cur[len - 1U - i]);
             }
         }
+        ring[j & (kDnaLookback - 1U)].swap(cur);
     }
 
     sr.finish();
@@ -2190,21 +2209,29 @@ inline std::uint32_t qual_pos_bin_large(std::uint32_t pos, std::uint32_t rlen) n
     return 5U + std::min<std::uint32_t>(2U, static_cast<std::uint32_t>((static_cast<std::uint64_t>(pos) * 3U) / rlen));
 }
 
-// Pure-integer quality context computation (works for both NovaSeq <=8 bins and HiSeq/MiSeq <=94 bins).
+// Pure-integer quality context computation (supports NovaSeq <=8 bins, HiSeq/MiSeq <=94 bins,
+// and Oxford Nanopore / PacBio HiFi homopolymer-conditioned long-read quality coding).
 struct QualContextSpec {
     std::uint32_t alpha = 0;
     bool small_alpha = false;
+    bool long_read_hp = false;
     std::uint32_t num_ctx = 0;
     std::uint32_t n_ctx = 0;
     std::uint32_t prev_bins = 0;
 
-    void configure(std::uint32_t a) noexcept {
+    void configure(std::uint32_t a, bool lr_hp = false) noexcept {
         alpha = a;
         small_alpha = (a <= 8U);
+        long_read_hp = lr_hp && !small_alpha;
         if (small_alpha) {
             // NovaSeq / NextSeq binned qualities (typically A = 4):
             // Context = pos_bin(8) x bad_bin(4) x prev1(A) x prev2(A) + start-of-read + is_N!
             num_ctx = 32U * a * a + 2U;
+            n_ctx = num_ctx - 1U;
+        } else if (long_read_hp) {
+            // ONT / PacBio long reads: condition on homopolymer state (4) x volatility (2) x prev1(<=64) x trend(3)
+            prev_bins = std::min<std::uint32_t>(a, 64U);
+            num_ctx = 8U * prev_bins * 3U + 2U;
             n_ctx = num_ctx - 1U;
         } else {
             // HiSeq / MiSeq full-spectrum qualities (typically A = 38..42):
@@ -2217,7 +2244,8 @@ struct QualContextSpec {
 
     inline std::uint32_t context_of(
         std::uint32_t pos, std::uint32_t rlen,
-        std::uint32_t prev1, std::uint32_t prev2, std::uint32_t bad_count, bool is_n
+        std::uint32_t prev1, std::uint32_t prev2, std::uint32_t bad_count, bool is_n,
+        std::uint32_t hp_ctx = 0U
     ) const noexcept {
         if (is_n) return n_ctx;
         if (pos == 0U) return n_ctx - 1U;
@@ -2227,12 +2255,29 @@ struct QualContextSpec {
             const std::uint32_t p2 = (pos >= 2U) ? prev2 : prev1;
             return ((pb * 4U + bb) * alpha + prev1) * alpha + p2;
         }
+        if (long_read_hp) {
+            const std::uint32_t p1b = (alpha <= 64U) ? prev1 : ((prev1 * 64U) / alpha);
+            const std::uint32_t diff = (prev1 >= prev2) ? (prev1 - prev2) : (prev2 - prev1);
+            const std::uint32_t vol = (pos >= 2U && diff >= 4U) ? 1U : 0U;
+            const std::uint32_t trend = (pos < 2U) ? 1U : (prev1 < prev2 ? 0U : (prev1 == prev2 ? 1U : 2U));
+            const std::uint32_t bucket = (hp_ctx & 3U) * 2U + vol;
+            return (bucket * prev_bins + p1b) * 3U + trend;
+        }
         const std::uint32_t pb = qual_pos_bin_large(pos, rlen);
         const std::uint32_t p1b = (alpha <= 48U) ? prev1 : ((prev1 * 48U) / alpha);
         const std::uint32_t trend = (pos < 2U) ? 1U : (prev1 < prev2 ? 0U : (prev1 == prev2 ? 1U : 2U));
         return (pb * prev_bins + p1b) * 3U + trend;
     }
 };
+
+inline std::uint8_t base_code_2bit(std::uint8_t c, bool is_ascii) noexcept {
+    if (!is_ascii) return c & 3U;
+    const std::uint8_t u = c & 0xDFU;
+    if (u == 'C') return 1U;
+    if (u == 'G') return 2U;
+    if (u == 'T') return 3U;
+    return 0U;
+}
 
 struct QualBlockSpan {
     std::size_t read_begin = 0;
@@ -2265,7 +2310,9 @@ Bytes encode_qualities(
     const Bytes& raw_quals,
     const Bytes& is_n_flags,
     const std::vector<std::uint32_t>& read_offsets,
-    const std::vector<std::uint32_t>& read_lens
+    const std::vector<std::uint32_t>& read_lens,
+    const Bytes* bases_2bit = nullptr,
+    bool long_read_hp = false
 ) {
     Bytes out;
     // Collect distinct quality symbols
@@ -2287,7 +2334,7 @@ Bytes encode_qualities(
     }
 
     QualContextSpec spec;
-    spec.configure(static_cast<std::uint32_t>(alphabet.size()));
+    spec.configure(static_cast<std::uint32_t>(alphabet.size()), long_read_hp && bases_2bit != nullptr);
 
     const auto blocks = partition_qual_blocks(read_offsets, read_lens);
     const std::size_t num_blocks = blocks.size();
@@ -2312,7 +2359,14 @@ Bytes encode_qualities(
                 for (std::uint32_t p = 0; p < rlen; ++p) {
                     const std::size_t gidx = roff + p;
                     const bool is_n = !is_n_flags.empty() && ((is_n_flags[gidx >> 3U] >> (gidx & 7U)) & 1U) != 0U;
-                    const std::uint32_t ctx = spec.context_of(p, rlen, prev1, prev2, bad_count, is_n);
+                    std::uint32_t hp_ctx = 0U;
+                    if (spec.long_read_hp) {
+                        const std::uint8_t cur_b = base_code_2bit((*bases_2bit)[gidx], false);
+                        const bool sp = (p > 0U) && (base_code_2bit((*bases_2bit)[gidx - 1U], false) == cur_b);
+                        const bool sn = (p + 1U < rlen) && (base_code_2bit((*bases_2bit)[gidx + 1U], false) == cur_b);
+                        hp_ctx = (sp ? 2U : 0U) | (sn ? 1U : 0U);
+                    }
+                    const std::uint32_t ctx = spec.context_of(p, rlen, prev1, prev2, bad_count, is_n, hp_ctx);
                     const std::uint32_t sym = sym_map[raw_quals[gidx]];
                     const std::uint16_t* cd = model.cdf_of(ctx);
                     ivs[out_i++] = {cd[sym], static_cast<std::uint16_t>(cd[sym + 1U] - cd[sym])};
@@ -2348,7 +2402,9 @@ Bytes decode_qualities(
     std::size_t total_bases,
     const Bytes& is_n_flags,
     const std::vector<std::uint32_t>& read_offsets,
-    const std::vector<std::uint32_t>& read_lens
+    const std::vector<std::uint32_t>& read_lens,
+    const Bytes* bases_ascii = nullptr,
+    bool long_read_hp = false
 ) {
     const std::uint8_t alpha_sz = r.u8();
     need(alpha_sz <= 127U, "invalid quality alphabet size");
@@ -2361,7 +2417,7 @@ Bytes decode_qualities(
     }
 
     QualContextSpec spec;
-    spec.configure(alpha_sz);
+    spec.configure(alpha_sz, long_read_hp && bases_ascii != nullptr);
 
     const auto blocks = partition_qual_blocks(read_offsets, read_lens);
     const std::size_t num_blocks = static_cast<std::size_t>(r.varint(blocks.size()));
@@ -2394,7 +2450,14 @@ Bytes decode_qualities(
                     for (std::uint32_t p = 0; p < rlen; ++p) {
                         const std::size_t gidx = roff + p;
                         const bool is_n = !is_n_flags.empty() && ((is_n_flags[gidx >> 3U] >> (gidx & 7U)) & 1U) != 0U;
-                        const std::uint32_t ctx = spec.context_of(p, rlen, prev1, prev2, bad_count, is_n);
+                        std::uint32_t hp_ctx = 0U;
+                        if (spec.long_read_hp) {
+                            const std::uint8_t cur_b = base_code_2bit((*bases_ascii)[gidx], true);
+                            const bool sp = (p > 0U) && (base_code_2bit((*bases_ascii)[gidx - 1U], true) == cur_b);
+                            const bool sn = (p + 1U < rlen) && (base_code_2bit((*bases_ascii)[gidx + 1U], true) == cur_b);
+                            hp_ctx = (sp ? 2U : 0U) | (sn ? 1U : 0U);
+                        }
+                        const std::uint32_t ctx = spec.context_of(p, rlen, prev1, prev2, bad_count, is_n, hp_ctx);
                         const std::uint16_t* cd = model.cdf_of(ctx);
                         const std::uint32_t hint = (p > 0U && !is_n) ? prev1 : spec.alpha;
                         const std::uint32_t sym = dec.decode_sym(sym_i & 3U, cd, spec.alpha, hint);
@@ -2487,9 +2550,141 @@ void apply_exceptions(Reader& r, Bytes& ascii_dna, Bytes& is_n_bits_out, std::si
     }
 }
 
-// --- Mode 0: Plain FASTQ Encoder / Decoder ----------------------------------
+// --- Mode 0 & Mode 4: Plain FASTQ + Paired-End R1->R2 Mate Delta ------------
 
-Bytes encode_fastq(View data, EncodeStats* stats) {
+struct PairedMateDonor {
+    std::vector<std::string_view> r1_headers;
+    std::vector<std::uint32_t> r1_perm;
+};
+
+PairedMateDonor extract_r1_donor(View r1_data, bool build_perm) {
+    need(!r1_data.empty() && r1_data.size() <= kMaxRawBytes && r1_data[0] == '@',
+         "paired donor R1 must be plain FASTQ");
+    PairedMateDonor donor;
+    Bytes r1_bases;
+    std::vector<std::uint32_t> r1_offsets;
+    std::vector<std::uint32_t> r1_lens;
+    if (build_perm) r1_bases.reserve(r1_data.size() / 2U);
+
+    std::size_t pos = 0;
+    bool crlf = false;
+    while (pos < r1_data.size()) {
+        LineSpan l1{}, l2{}, l3{}, l4{};
+        need(next_line(r1_data, pos, l1), "truncated donor R1 header");
+        if (donor.r1_headers.empty()) crlf = l1.crlf;
+        need(l1.len >= 2U && r1_data[l1.off] == '@' && l1.has_nl && l1.crlf == crlf, "invalid donor R1 header");
+        need(next_line(r1_data, pos, l2) && l2.len >= 1U && l2.has_nl && l2.crlf == crlf, "invalid donor R1 seq");
+        need(next_line(r1_data, pos, l3) && l3.len >= 1U && r1_data[l3.off] == '+' && l3.has_nl && l3.crlf == crlf,
+             "invalid donor R1 plus");
+        need(next_line(r1_data, pos, l4) && l4.len == l2.len, "invalid donor R1 qual");
+        if (l4.has_nl) need(l4.crlf == crlf, "mixed CRLF in donor R1");
+
+        donor.r1_headers.emplace_back(reinterpret_cast<const char*>(r1_data.data() + l1.off + 1U), l1.len - 1U);
+        if (build_perm) {
+            const std::uint32_t rlen = static_cast<std::uint32_t>(l2.len);
+            const std::size_t base_start = r1_bases.size();
+            r1_offsets.push_back(static_cast<std::uint32_t>(base_start));
+            r1_lens.push_back(rlen);
+            r1_bases.resize(base_start + rlen);
+            for (std::uint32_t i = 0; i < rlen; ++i) {
+                const std::uint8_t c = kAcgtCode[r1_data[l2.off + i]];
+                r1_bases[base_start + i] = (c < 4U) ? c : 0U;
+            }
+        }
+    }
+    if (build_perm && !r1_lens.empty()) {
+        auto anchors = build_syncmer_order(r1_bases, r1_offsets, r1_lens);
+        donor.r1_perm.resize(anchors.size());
+        for (std::size_t j = 0; j < anchors.size(); ++j) donor.r1_perm[j] = anchors[j].read_id;
+    }
+    return donor;
+}
+
+Bytes encode_paired_headers(
+    const std::vector<std::string_view>& r2_headers,
+    const std::vector<std::string_view>& r1_headers
+) {
+    const std::size_t n = r2_headers.size();
+    need(r1_headers.size() == n, "paired mate read count mismatch");
+    Bytes tags(n, 3U);
+    Bytes lits;
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::string_view h1 = r1_headers[i];
+        const std::string_view h2 = r2_headers[i];
+        if (h1 == h2) {
+            tags[i] = 0U;
+            continue;
+        }
+        // Tag 1: ENA/SRA trailing '1' -> '2' (e.g. ".../1" -> ".../2")
+        if (h1.size() == h2.size() && h1.size() >= 2U &&
+            h1.back() == '1' && h2.back() == '2' &&
+            h1.substr(0U, h1.size() - 1U) == h2.substr(0U, h2.size() - 1U)) {
+            tags[i] = 1U;
+            continue;
+        }
+        // Tag 2: Illumina Casava 1.8 first " 1:" -> " 2:"
+        if (h1.size() == h2.size()) {
+            const std::size_t sp = h1.find(" 1:");
+            if (sp != std::string_view::npos &&
+                h1.substr(0U, sp) == h2.substr(0U, sp) &&
+                h2.substr(sp, 3U) == " 2:" &&
+                h1.substr(sp + 3U) == h2.substr(sp + 3U)) {
+                tags[i] = 2U;
+                continue;
+            }
+        }
+        tags[i] = 3U;
+        put_varint(lits, h2.size());
+        lits.insert(lits.end(), h2.begin(), h2.end());
+    }
+    Bytes out;
+    write_blob(out, tags);
+    write_blob(out, lits);
+    return out;
+}
+
+std::vector<std::string> decode_paired_headers(
+    Reader& r,
+    std::size_t n,
+    const std::vector<std::string_view>& r1_headers
+) {
+    need(r1_headers.size() == n, "paired donor R1 read count mismatch");
+    const Bytes tags = read_blob(r, n);
+    need(tags.size() == n, "paired header tags size mismatch");
+    const Bytes lits = read_blob(r, kMaxRawBytes);
+    Reader lr{lits, 0U};
+
+    std::vector<std::string> out;
+    out.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::uint8_t t = tags[i];
+        const std::string_view h1 = r1_headers[i];
+        if (t == 0U) {
+            out.emplace_back(h1);
+        } else if (t == 1U) {
+            need(!h1.empty() && h1.back() == '1', "invalid paired header tag 1");
+            std::string s(h1);
+            s.back() = '2';
+            out.push_back(std::move(s));
+        } else if (t == 2U) {
+            const std::size_t sp = h1.find(" 1:");
+            need(sp != std::string_view::npos, "invalid paired header tag 2");
+            std::string s(h1);
+            s[sp + 1U] = '2';
+            out.push_back(std::move(s));
+        } else if (t == 3U) {
+            const std::size_t slen = static_cast<std::size_t>(lr.varint(kMaxRawBytes));
+            const View sv = lr.take(slen);
+            out.emplace_back(reinterpret_cast<const char*>(sv.data()), sv.size());
+        } else {
+            fail("unknown paired header tag");
+        }
+    }
+    lr.finish();
+    return out;
+}
+
+Bytes encode_fastq(View data, EncodeStats* stats, const PairedMateDonor* mate = nullptr) {
     need(!data.empty() && data.size() <= kMaxRawBytes, "FASTQ size out of bounds");
     need(data[0] == '@', "not FASTQ");
 
@@ -2601,15 +2796,17 @@ Bytes encode_fastq(View data, EncodeStats* stats) {
     if (!ex.is_n_bits.empty()) ex.is_n_bits.resize((total_bases + 7U) / 8U, 0U);
 
     const bool fixed_len = (min_len == max_len);
+    const bool long_read_hp = (total_bases / num_reads >= 512U);
     const std::uint8_t flags = static_cast<std::uint8_t>(
         (crlf ? 1U : 0U) |
         (trailing_nl ? 2U : 0U) |
         (fixed_len ? 4U : 0U) |
-        (has_plus_extra ? 8U : 0U));
+        (has_plus_extra ? 8U : 0U) |
+        (long_read_hp ? 16U : 0U));
 
     Bytes out;
     out.insert(out.end(), {'H', 'F', 'Q', '1'});
-    put_u8(out, kModeFastq);
+    put_u8(out, mate != nullptr ? kModeFastqPaired : kModeFastq);
     put_u8(out, flags);
     put_varint(out, num_reads);
     put_varint(out, total_bases);
@@ -2621,9 +2818,10 @@ Bytes encode_fastq(View data, EncodeStats* stats) {
         encode_int_column(out, rl64);
     }
 
-    // Stream A: Headers
+    // Stream A: Headers (tokenized standalone, or cross-mate delta against R1)
     const std::size_t h_start = out.size();
-    const Bytes hdr_blob = encode_headers(headers);
+    const Bytes hdr_blob = mate != nullptr ? encode_paired_headers(headers, mate->r1_headers)
+                                           : encode_headers(headers);
     out.insert(out.end(), hdr_blob.begin(), hdr_blob.end());
     const std::size_t h_bytes = out.size() - h_start;
 
@@ -2646,16 +2844,26 @@ Bytes encode_fastq(View data, EncodeStats* stats) {
     }
     const std::size_t p_bytes = out.size() - p_start;
 
-    // Stream B: DNA (2-bit + Open-Closed Syncmer clustering + overlap-delta + exact permutation + N/case mask)
+    // Stream B: DNA (2-bit + Syncmer clustering or R1 inherited locus permutation with 0 perm bytes!)
     const std::size_t d_start = out.size();
-    const DnaEncoded dna = encode_dna_stream(all_bases, read_offsets, read_lens);
+    DnaEncoded dna;
+    if (mate != nullptr && mate->r1_perm.size() == num_reads && num_reads >= 16U) {
+        std::vector<SyncmerAnchor> ext_order(num_reads);
+        for (std::size_t j = 0; j < num_reads; ++j) ext_order[j].read_id = mate->r1_perm[j];
+        DnaEncoded inherited = encode_dna_ordered(all_bases, read_offsets, read_lens, ext_order, true, /*external_perm=*/true);
+        // Also compare against independent syncmer order (in case mate insert size is huge/chimeric)
+        DnaEncoded own = encode_dna_stream(all_bases, read_offsets, read_lens);
+        dna = (inherited.payload.size() <= own.payload.size()) ? std::move(inherited) : std::move(own);
+    } else {
+        dna = encode_dna_stream(all_bases, read_offsets, read_lens);
+    }
     out.insert(out.end(), dna.payload.begin(), dna.payload.end());
     write_exceptions(out, ex);
     const std::size_t d_bytes = out.size() - d_start;
 
-    // Stream D: Phred Qualities (Position x Prev-Quality x is_N adaptive 12-bit rANS)
+    // Stream D: Phred Qualities (Position x Prev-Quality or ONT Homopolymer-Conditioned adaptive 12-bit rANS)
     const std::size_t q_start = out.size();
-    const Bytes qual_blob = encode_qualities(all_quals, ex.is_n_bits, read_offsets, read_lens);
+    const Bytes qual_blob = encode_qualities(all_quals, ex.is_n_bits, read_offsets, read_lens, &all_bases, long_read_hp);
     out.insert(out.end(), qual_blob.begin(), qual_blob.end());
     const std::size_t q_bytes = out.size() - q_start;
 
@@ -2676,13 +2884,14 @@ Bytes encode_fastq(View data, EncodeStats* stats) {
     return out;
 }
 
-Bytes decode_fastq_body(Reader& r) {
+Bytes decode_fastq_body(Reader& r, const PairedMateDonor* mate = nullptr) {
     const std::uint8_t flags = r.u8();
-    need((flags & ~0x0FU) == 0U, "invalid FASTQ flags");
+    need((flags & ~0x1FU) == 0U, "invalid FASTQ flags");
     const bool crlf = (flags & 1U) != 0U;
     const bool trailing_nl = (flags & 2U) != 0U;
     const bool fixed_len = (flags & 4U) != 0U;
     const bool has_plus_extra = (flags & 8U) != 0U;
+    const bool long_read_hp = (flags & 16U) != 0U;
 
     const std::size_t num_reads = static_cast<std::size_t>(r.varint(kMaxRecords));
     const std::size_t total_bases = static_cast<std::size_t>(r.varint(kMaxRawBytes));
@@ -2710,7 +2919,9 @@ Bytes decode_fastq_body(Reader& r) {
     }
 
     // Stream A: Headers
-    const std::vector<std::string> headers = decode_headers(r, num_reads);
+    const std::vector<std::string> headers = mate != nullptr
+        ? decode_paired_headers(r, num_reads, mate->r1_headers)
+        : decode_headers(r, num_reads);
 
     // Stream C: '+' Separator
     Bytes plus_tags;
@@ -2734,7 +2945,9 @@ Bytes decode_fastq_body(Reader& r) {
     }
 
     // Stream B: DNA + N/case mask
-    Bytes bases = decode_dna_stream(r, num_reads, total_bases, read_offsets, read_lens);
+    Bytes bases = decode_dna_stream(
+        r, num_reads, total_bases, read_offsets, read_lens,
+        mate != nullptr ? &mate->r1_perm : nullptr);
     for (std::size_t i = 0; i < total_bases; ++i) {
         bases[i] = static_cast<std::uint8_t>(kCodeToUpper[bases[i] & 3U]);
     }
@@ -2742,7 +2955,7 @@ Bytes decode_fastq_body(Reader& r) {
     apply_exceptions(r, bases, is_n_bits, total_bases);
 
     // Stream D: Qualities
-    const Bytes quals = decode_qualities(r, total_bases, is_n_bits, read_offsets, read_lens);
+    const Bytes quals = decode_qualities(r, total_bases, is_n_bits, read_offsets, read_lens, &bases, long_read_hp);
 
     // Reassemble byte-exact FASTQ output
     const std::size_t nl_len = crlf ? 2U : 1U;
@@ -3040,10 +3253,228 @@ Bytes decode_fasta_body(Reader& r) {
     return out;
 }
 
+// --- Record-Aligned Multi-Block Splitter & Parallel Mode 3 ------------------
+
+std::vector<std::pair<std::size_t, std::size_t>> plan_plain_bio_spans(
+    View data,
+    std::size_t target_chunk_bytes
+) {
+    if (data.empty()) return {};
+    if (target_chunk_bytes < 1024U) target_chunk_bytes = 1024U;
+    if (target_chunk_bytes > kMaxRawBytes) target_chunk_bytes = kMaxRawBytes;
+    if (data.size() <= target_chunk_bytes) return {{0U, data.size()}};
+
+    std::vector<std::pair<std::size_t, std::size_t>> spans;
+    const std::size_t min_tail = target_chunk_bytes / 4U;
+
+    if (data[0] == '@') {
+        std::size_t pos = 0;
+        std::size_t chunk_start = 0;
+        bool expected_crlf = false;
+        bool have_rec = false;
+        while (pos < data.size()) {
+            const std::size_t rec_start = pos;
+            LineSpan l1{}, l2{}, l3{}, l4{};
+            if (!next_line(data, pos, l1)) return {};
+            if (!have_rec) {
+                expected_crlf = l1.crlf;
+                have_rec = true;
+            }
+            if (l1.len < 2U || data[l1.off] != '@' || !l1.has_nl || l1.crlf != expected_crlf) return {};
+            if (!next_line(data, pos, l2) || l2.len == 0U || !l2.has_nl || l2.crlf != expected_crlf) return {};
+            if (!next_line(data, pos, l3) || l3.len == 0U || data[l3.off] != '+' || !l3.has_nl || l3.crlf != expected_crlf) return {};
+            if (!next_line(data, pos, l4) || l4.len != l2.len) return {};
+            if (l4.has_nl && l4.crlf != expected_crlf) return {};
+
+            const std::size_t cur_len = pos - chunk_start;
+            const std::size_t rem = data.size() - pos;
+            if (cur_len > kMaxRawBytes && rec_start > chunk_start) {
+                spans.push_back({chunk_start, rec_start - chunk_start});
+                chunk_start = rec_start;
+            } else if (cur_len >= target_chunk_bytes && rem >= min_tail) {
+                spans.push_back({chunk_start, cur_len});
+                chunk_start = pos;
+            }
+        }
+        if (chunk_start < data.size()) {
+            if (data.size() - chunk_start > kMaxRawBytes) return {};
+            spans.push_back({chunk_start, data.size() - chunk_start});
+        }
+        return spans;
+    }
+
+    if (data[0] == '>') {
+        std::size_t pos = 0;
+        std::size_t chunk_start = 0;
+        std::size_t recs_in_chunk = 0;
+        while (pos < data.size()) {
+            const std::size_t line_start = pos;
+            LineSpan line{};
+            if (!next_line(data, pos, line)) break;
+            if (line.len > 0U && data[line.off] == '>') {
+                if (recs_in_chunk > 0U) {
+                    const std::size_t cur_len = line_start - chunk_start;
+                    const std::size_t rem = data.size() - line_start;
+                    if (cur_len >= target_chunk_bytes && rem >= min_tail) {
+                        spans.push_back({chunk_start, cur_len});
+                        chunk_start = line_start;
+                        recs_in_chunk = 0;
+                    }
+                }
+                ++recs_in_chunk;
+            }
+        }
+        if (chunk_start < data.size()) {
+            if (data.size() - chunk_start > kMaxRawBytes) return {};
+            spans.push_back({chunk_start, data.size() - chunk_start});
+        }
+        return spans;
+    }
+
+    return {};
+}
+
+Bytes encode_multiblock(View data, std::size_t target_chunk_bytes, EncodeStats* stats) {
+    need(!data.empty() && data.size() <= kMaxStreamRawBytes, "multiblock input size out of bounds");
+    const bool is_fastq = (data[0] == '@');
+    const bool is_fasta = (data[0] == '>');
+    need(is_fastq || is_fasta, "multiblock requires plain FASTQ or FASTA");
+
+    const auto spans = plan_plain_bio_spans(data, target_chunk_bytes);
+    need(!spans.empty() && spans.size() <= kMaxMultiBlocks, "cannot plan record-aligned blocks");
+    if (spans.size() == 1U) {
+        return is_fastq ? encode_fastq(data, stats) : encode_fasta(data, stats);
+    }
+
+    const std::size_t nb = spans.size();
+    std::vector<Bytes> encoded(nb);
+    std::vector<EncodeStats> bstats(nb);
+    std::vector<std::exception_ptr> errs(nb, nullptr);
+
+    const std::size_t hw = std::max<std::size_t>(1U, std::thread::hardware_concurrency());
+    const std::size_t nthreads = std::min<std::size_t>({nb, hw, 32U});
+    if (nthreads <= 1U) {
+        for (std::size_t i = 0; i < nb; ++i) {
+            const View s = data.subspan(spans[i].first, spans[i].second);
+            encoded[i] = is_fastq ? encode_fastq(s, stats ? &bstats[i] : nullptr)
+                                  : encode_fasta(s, stats ? &bstats[i] : nullptr);
+        }
+    } else {
+        std::vector<std::thread> pool;
+        pool.reserve(nthreads);
+        for (std::size_t t = 0; t < nthreads; ++t) {
+            pool.emplace_back([&, t]() {
+                for (std::size_t i = t; i < nb; i += nthreads) {
+                    try {
+                        const View s = data.subspan(spans[i].first, spans[i].second);
+                        encoded[i] = is_fastq ? encode_fastq(s, stats ? &bstats[i] : nullptr)
+                                              : encode_fasta(s, stats ? &bstats[i] : nullptr);
+                    } catch (...) {
+                        errs[i] = std::current_exception();
+                    }
+                }
+            });
+        }
+        for (auto& th : pool) th.join();
+        for (std::size_t i = 0; i < nb; ++i) {
+            if (errs[i]) std::rethrow_exception(errs[i]);
+        }
+    }
+
+    Bytes out;
+    out.insert(out.end(), {'H', 'F', 'Q', '1'});
+    put_u8(out, kModeMultiBlock);
+    put_varint(out, data.size());
+    put_varint(out, nb);
+    for (std::size_t i = 0; i < nb; ++i) {
+        put_varint(out, spans[i].second);
+        put_varint(out, encoded[i].size());
+        out.insert(out.end(), encoded[i].begin(), encoded[i].end());
+    }
+
+    if (stats) {
+        *stats = {};
+        stats->mode = kModeMultiBlock;
+        stats->raw_bytes = data.size();
+        stats->total_encoded_bytes = out.size();
+        for (const auto& bs : bstats) {
+            stats->num_records += bs.num_records;
+            stats->total_bases += bs.total_bases;
+            stats->header_bytes += bs.header_bytes;
+            stats->dna_bytes += bs.dna_bytes;
+            stats->perm_bytes += bs.perm_bytes;
+            stats->plus_bytes += bs.plus_bytes;
+            stats->qual_bytes += bs.qual_bytes;
+            stats->matched_reads += bs.matched_reads;
+            stats->reordered = stats->reordered || bs.reordered;
+        }
+    }
+    return out;
+}
+
+Bytes decode_multiblock_body(Reader& r) {
+    const std::size_t total_raw = static_cast<std::size_t>(r.varint(kMaxStreamRawBytes));
+    const std::size_t nb = static_cast<std::size_t>(r.varint(kMaxMultiBlocks));
+    need(total_raw >= 1U && nb >= 1U, "invalid multiblock header");
+
+    struct BlockRef {
+        std::size_t out_off = 0;
+        std::size_t raw_len = 0;
+        View payload;
+    };
+    std::vector<BlockRef> blocks;
+    blocks.reserve(nb);
+    std::size_t acc = 0;
+    for (std::size_t i = 0; i < nb; ++i) {
+        const std::size_t rlen = static_cast<std::size_t>(r.varint(kMaxRawBytes));
+        const std::size_t plen = static_cast<std::size_t>(r.varint(kMaxRawBytes));
+        need(rlen >= 1U && rlen <= total_raw - acc, "multiblock raw size overflow");
+        const View pl = r.take(plen);
+        need(pl.size() >= 5U && std::memcmp(pl.data(), "HFQ1", 4U) == 0, "invalid sub-block HFQ1 magic");
+        need(pl[4] == kModeFastq || pl[4] == kModeFasta, "nested non-leaf HFQ1 sub-block forbidden");
+        blocks.push_back({acc, rlen, pl});
+        acc += rlen;
+    }
+    need(acc == total_raw, "multiblock raw sum mismatch");
+
+    Bytes out(total_raw);
+    std::vector<std::exception_ptr> errs(nb, nullptr);
+    const std::size_t hw = std::max<std::size_t>(1U, std::thread::hardware_concurrency());
+    const std::size_t nthreads = std::min<std::size_t>({nb, hw, 32U});
+    if (nthreads <= 1U) {
+        for (std::size_t i = 0; i < nb; ++i) {
+            const Bytes dec = decode_payload(blocks[i].payload);
+            need(dec.size() == blocks[i].raw_len, "multiblock sub-block size mismatch");
+            std::memcpy(out.data() + blocks[i].out_off, dec.data(), dec.size());
+        }
+    } else {
+        std::vector<std::thread> pool;
+        pool.reserve(nthreads);
+        for (std::size_t t = 0; t < nthreads; ++t) {
+            pool.emplace_back([&, t]() {
+                for (std::size_t i = t; i < nb; i += nthreads) {
+                    try {
+                        const Bytes dec = decode_payload(blocks[i].payload);
+                        need(dec.size() == blocks[i].raw_len, "multiblock sub-block size mismatch");
+                        std::memcpy(out.data() + blocks[i].out_off, dec.data(), dec.size());
+                    } catch (...) {
+                        errs[i] = std::current_exception();
+                    }
+                }
+            });
+        }
+        for (auto& th : pool) th.join();
+        for (std::size_t i = 0; i < nb; ++i) {
+            if (errs[i]) std::rethrow_exception(errs[i]);
+        }
+    }
+    return out;
+}
+
 // --- Mode 2: Gzip / BGZF-Wrapped FASTQ/FASTA via halo_deflate_replay --------
 
 Bytes encode_gzip_bio(View raw, EncodeStats* stats) {
-    need(raw.size() <= kMaxRawBytes, "gzip input too large");
+    need(raw.size() <= kMaxStreamRawBytes, "gzip input too large");
     struct Member {
         std::size_t offset = 0;
         std::size_t compressed = 0;
@@ -3059,8 +3490,8 @@ Bytes encode_gzip_bio(View raw, EncodeStats* stats) {
         const auto h = parse_gzip_header(raw, p);
         if (!h) break;
         const std::size_t room = raw.size() - *h;
-        const std::size_t inf_budget = std::min<std::size_t>(256U * 1024U * 1024U, kMaxRawBytes - inflated_all.size());
-        const std::size_t rec_budget = std::min<std::size_t>(4U * 1024U * 1024U, kMaxGzipRecipesBytes - recipe_total);
+        const std::size_t inf_budget = std::min<std::size_t>(512U * 1024U * 1024U, kMaxStreamRawBytes - inflated_all.size());
+        const std::size_t rec_budget = std::min<std::size_t>(8U * 1024U * 1024U, kMaxGzipRecipesBytes - recipe_total);
         auto a = halo::deflate_replay::analyze(raw.subspan(*h, room), inf_budget, rec_budget);
         if (!a || a->consumed == 0U || a->consumed > room || a->recipe.empty()) fail("deflate replay analysis failed");
         const std::size_t trailer_pos = *h + a->consumed;
@@ -3083,13 +3514,17 @@ Bytes encode_gzip_bio(View raw, EncodeStats* stats) {
     }
     need(!members.empty() && !inflated_all.empty(), "no valid gzip bio members");
 
-    // Compress the inflated bio stream with Mode 0 (FASTQ) or Mode 1 (FASTA).
+    // Compress the inflated bio stream with Mode 0/1 (or parallel Mode 3 if >64 MiB).
     EncodeStats inner_stats{};
     Bytes inner_hfq1;
-    if (inflated_all[0] == '@') {
-        inner_hfq1 = encode_fastq(inflated_all, &inner_stats);
-    } else if (inflated_all[0] == '>') {
-        inner_hfq1 = encode_fasta(inflated_all, &inner_stats);
+    if (inflated_all[0] == '@' || inflated_all[0] == '>') {
+        if (inflated_all.size() > kMultiBlockTargetBytes) {
+            inner_hfq1 = encode_multiblock(inflated_all, kMultiBlockTargetBytes, &inner_stats);
+        } else if (inflated_all[0] == '@') {
+            inner_hfq1 = encode_fastq(inflated_all, &inner_stats);
+        } else {
+            inner_hfq1 = encode_fasta(inflated_all, &inner_stats);
+        }
     } else {
         fail("inflated gzip payload is neither FASTQ nor FASTA");
     }
@@ -3137,18 +3572,19 @@ Bytes encode_gzip_bio(View raw, EncodeStats* stats) {
 }
 
 Bytes decode_gzip_bio_body(Reader& r) {
-    const std::size_t orig_gz_size = static_cast<std::size_t>(r.varint(kMaxRawBytes));
-    const std::size_t inflated_total = static_cast<std::size_t>(r.varint(kMaxRawBytes));
+    const std::size_t orig_gz_size = static_cast<std::size_t>(r.varint(kMaxStreamRawBytes));
+    const std::size_t inflated_total = static_cast<std::size_t>(r.varint(kMaxStreamRawBytes));
     const std::size_t num_members = static_cast<std::size_t>(r.varint(kMaxGzipMembers));
     need(num_members >= 1U && orig_gz_size >= 18U, "invalid gzip bio header");
 
     const Bytes meta = read_blob(r, kMaxGzipRecipesBytes + orig_gz_size + 65536U);
-    const std::size_t inner_len = static_cast<std::size_t>(r.varint(kMaxRawBytes));
+    const std::size_t inner_len = static_cast<std::size_t>(r.varint(kMaxStreamRawBytes));
     const View inner_payload = r.take(inner_len);
 
-    // Decode inner HFQ1 (only Mode 0 or Mode 1 allowed — no recursive Mode 2!)
+    // Decode inner HFQ1 (Mode 0, Mode 1, or Mode 3 — no recursive Mode 2!)
     need(inner_payload.size() >= 5U && std::memcmp(inner_payload.data(), "HFQ1", 4U) == 0, "invalid inner HFQ1");
-    need(inner_payload[4] == kModeFastq || inner_payload[4] == kModeFasta, "nested gzip HFQ1 forbidden");
+    need(inner_payload[4] == kModeFastq || inner_payload[4] == kModeFasta || inner_payload[4] == kModeMultiBlock,
+         "nested gzip HFQ1 forbidden");
     const Bytes inflated = decode_payload(inner_payload);
     need(inflated.size() == inflated_total, "gzip bio inflated size mismatch");
 
@@ -3208,9 +3644,20 @@ Bytes decode_gzip_bio_body(Reader& r) {
 // --- Public API -------------------------------------------------------------
 
 bool is_gzip_bio_candidate(View data) {
-    if (data.size() < 18U || data.size() > kMaxRawBytes) return false;
+    if (data.size() < 18U || data.size() > kMaxStreamRawBytes) return false;
     if (data[0] != 0x1FU || data[1] != 0x8BU || data[2] != 0x08U) return false;
     return sniff_gzip_bio(data);
+}
+
+bool is_bio_stream_candidate(View data) {
+    if (data.size() < 8U) return false;
+    const View prefix = data.subspan(0U, std::min<std::size_t>(data.size(), 1024U * 1024U));
+    if (prefix[0] == '@') return sniff_fastq_prefix(prefix);
+    if (prefix[0] == '>') return sniff_fasta_prefix(prefix);
+    if (data.size() >= 18U && prefix[0] == 0x1FU && prefix[1] == 0x8BU && prefix[2] == 0x08U) {
+        return data.size() <= kMaxStreamRawBytes && sniff_gzip_bio(data);
+    }
+    return false;
 }
 
 bool is_bio_candidate(View data) {
@@ -3221,11 +3668,32 @@ bool is_bio_candidate(View data) {
     return false;
 }
 
+std::vector<std::pair<std::size_t, std::size_t>> plan_bio_chunks(
+    View data,
+    std::size_t target_chunk_bytes
+) {
+    if (data.empty()) return {};
+    if (data[0] == '@' || data[0] == '>') {
+        return plan_plain_bio_spans(data, target_chunk_bytes);
+    }
+    if (data.size() >= 18U && data[0] == 0x1FU && data[1] == 0x8BU && data[2] == 0x08U) {
+        if (data.size() <= kMaxStreamRawBytes) return {{0U, data.size()}};
+        return {};
+    }
+    return {};
+}
+
 Bytes encode_payload_with_stats(View data, EncodeStats* stats) {
     if (stats) *stats = {};
-    need(!data.empty() && data.size() <= kMaxRawBytes, "input size out of bounds");
-    if (data[0] == '@') return encode_fastq(data, stats);
-    if (data[0] == '>') return encode_fasta(data, stats);
+    need(!data.empty() && data.size() <= kMaxStreamRawBytes, "input size out of bounds");
+    if (data[0] == '@') {
+        if (data.size() > kMaxRawBytes) return encode_multiblock(data, kMultiBlockTargetBytes, stats);
+        return encode_fastq(data, stats);
+    }
+    if (data[0] == '>') {
+        if (data.size() > kMaxRawBytes) return encode_multiblock(data, kMultiBlockTargetBytes, stats);
+        return encode_fasta(data, stats);
+    }
     if (data.size() >= 18U && data[0] == 0x1FU && data[1] == 0x8BU && data[2] == 0x08U) {
         return encode_gzip_bio(data, stats);
     }
@@ -3247,9 +3715,29 @@ Bytes decode_payload(View payload) {
         out = decode_fasta_body(r);
     } else if (mode == kModeGzip) {
         out = decode_gzip_bio_body(r);
+    } else if (mode == kModeMultiBlock) {
+        out = decode_multiblock_body(r);
     } else {
         fail("unknown HFQ1 mode");
     }
+    r.finish();
+    return out;
+}
+
+Bytes encode_paired_payload(View r2_data, View r1_data) {
+    need(!r2_data.empty() && r2_data.size() <= kMaxRawBytes && r2_data[0] == '@',
+         "paired R2 must be plain FASTQ <= 512 MiB");
+    const PairedMateDonor mate = extract_r1_donor(r1_data, /*build_perm=*/true);
+    return encode_fastq(r2_data, nullptr, &mate);
+}
+
+Bytes decode_paired_payload(View payload, View r1_data) {
+    need(payload.size() >= 5U && std::memcmp(payload.data(), "HFQ1", 4U) == 0, "invalid HFQ1 paired magic");
+    Reader r{payload, 4U};
+    const std::uint8_t mode = r.u8();
+    need(mode == kModeFastqPaired, "expected HFQ1 Mode 4 (paired-end mate)");
+    const PairedMateDonor mate = extract_r1_donor(r1_data, /*build_perm=*/true);
+    Bytes out = decode_fastq_body(r, &mate);
     r.finish();
     return out;
 }

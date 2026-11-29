@@ -10,6 +10,7 @@
 #include "halo_png_structure.hpp"
 #include "halo_container_lane.hpp"
 #include "halo_fastq_codec.hpp"
+#include "halo_vcf_codec.hpp"
 #include "halo_lzma.hpp"
 #include "halo_bcj.hpp"
 #include "halo_sketch.hpp"
@@ -88,6 +89,8 @@ constexpr int kCodecBcjCm4 = 29;       // executable branch filter + HCM4
 constexpr int kCodecSafetensorsDelta = 30; // HSN3 zero-float tensor-aware safetensors delta
 constexpr int kCodecGgufDelta = 31;        // HGD2 zero-float tensor-aware GGUF delta
 constexpr int kCodecBioFastq = 32;         // HFQ1 zero-float genomics FASTQ/FASTA/.fastq.gz codec
+constexpr int kCodecBioVcf = 33;           // HVC1 zero-float genomics PBWT VCF/.vcf.gz codec
+constexpr int kCodecBioFastqPair = 34;     // HFQ1 Mode 4 paired-end R1->R2 cross-mate delta codec
 constexpr int kCodecDeflate = 0;  // legacy zlib DEFLATE decode/forced-codec support
 using Sha256Digest = std::array<std::uint8_t, 32>;
 constexpr int kCodecZstd = 1;     // zstd — general-purpose auto fallback
@@ -285,6 +288,16 @@ struct MappedFile {
     void drop_pages() const {
         if (ptr != nullptr && size > 0) ::madvise(const_cast<std::uint8_t*>(ptr), size, MADV_DONTNEED);
     }
+    void drop_range(std::size_t off, std::size_t len) const {
+        if (ptr == nullptr || len == 0 || off >= size) return;
+        const std::size_t clamped = std::min<std::size_t>(len, size - off);
+        constexpr std::size_t kPage = 4096u;
+        const std::size_t aligned_off = (off + kPage - 1u) & ~(kPage - 1u);
+        const std::size_t end_off = (off + clamped) & ~(kPage - 1u);
+        if (end_off > aligned_off) {
+            ::madvise(const_cast<std::uint8_t*>(ptr + aligned_off), end_off - aligned_off, MADV_DONTNEED);
+        }
+    }
 
     static std::shared_ptr<MappedFile> open_readonly(const fs::path& path) {
         const int fd = ::open(path.c_str(), O_RDONLY);
@@ -307,7 +320,11 @@ struct MappedFile {
 
 struct PreparedChunkPart {
     std::vector<std::uint8_t> raw;
-    std::shared_ptr<MappedFile> mapped_weight; // non-null for zero-copy mmap'd weight files (>= 8 MiB)
+    std::shared_ptr<MappedFile> mapped_weight; // non-null for zero-copy mmap'd weight/genomics files (>= 8 MiB)
+    std::size_t mapped_offset = 0;             // byte offset inside mapped_weight
+    std::size_t mapped_size = 0;               // 0 => full mapped_weight->size
+    bool mapped_bio = false;                   // true => route mapped slice to HFQ1 genomics lane
+    bool mapped_vcf = false;                   // true => route mapped slice to HVC1 PBWT VCF lane
     std::string hash;
     int codec = kCodecRaw;
     std::vector<std::uint8_t> stored_payload;
@@ -367,8 +384,15 @@ void stream_file_to(std::fstream& out, const fs::path& src) {
     if (!out) throw std::runtime_error("write failed streaming spilled chunk");
 }
 
+inline std::span<const std::uint8_t> mapped_chunk_span(const PreparedChunkPart& part) {
+    if (!part.mapped_weight) return {};
+    const std::size_t len = part.mapped_size != 0 ? part.mapped_size : (part.mapped_weight->size - part.mapped_offset);
+    return part.mapped_weight->span().subspan(part.mapped_offset, len);
+}
+
 inline std::size_t chunk_raw_size(const PreparedChunkPart& part) {
-    return part.mapped_weight ? part.mapped_weight->size : part.raw.size();
+    if (part.mapped_weight) return part.mapped_size != 0 ? part.mapped_size : (part.mapped_weight->size - part.mapped_offset);
+    return part.raw.size();
 }
 
 struct ParityMeta {
@@ -998,11 +1022,14 @@ std::string codec_name(int codec) {
     if (codec == kCodecSafetensorsDelta) return "safetensors-delta";
     if (codec == kCodecGgufDelta) return "gguf-delta";
     if (codec == kCodecBioFastq) return "bio-fastq";
+    if (codec == kCodecBioVcf) return "bio-vcf";
+    if (codec == kCodecBioFastqPair) return "bio-fastq-pair";
     return "unknown-" + std::to_string(codec);
 }
 
 int codec_id(const std::string& name) {
     if (name == "bio-fastq" || name == "hfq1" || name == "fastq") return kCodecBioFastq;
+    if (name == "bio-vcf" || name == "hvc1" || name == "vcf") return kCodecBioVcf;
     if (name == "hvm") return kCodecHvm;
     if (name == "llm-ac-hrr") return kCodecLlmAcHrr;
     if (name == "llm-ac-det" || name == "llm-ac-det2" || name == "llm-ac-det2-adapt") return kCodecLlmAcDet;
@@ -1676,6 +1703,7 @@ std::vector<std::uint8_t> encode_payload(int codec, const std::vector<std::uint8
     if (codec == kCodecGgufWeight) return halo_native_gguf::encode_payload(raw);
     if (codec == kCodecSafetensorsWeight) return halo_native_safetensors::encode_payload(raw);
     if (codec == kCodecBioFastq) return halo::bio::encode_payload(raw);
+    if (codec == kCodecBioVcf) return halo::vcf::encode_payload(raw);
     throw std::runtime_error("unsupported encode codec");
 }
 
@@ -1712,6 +1740,7 @@ std::vector<std::uint8_t> decode_payload(int codec, const std::vector<std::uint8
     if (codec == kCodecGgufWeight) return halo_native_gguf::decode_payload(payload);
     if (codec == kCodecSafetensorsWeight) return halo_native_safetensors::decode_payload(payload);
     if (codec == kCodecBioFastq) return halo::bio::decode_payload(payload);
+    if (codec == kCodecBioVcf) return halo::vcf::decode_payload(payload);
     throw std::runtime_error("unsupported decode codec");
 }
 
@@ -1724,6 +1753,7 @@ int choose_codec(const std::vector<std::uint8_t>& raw, const std::string& reques
         if (header_len >= 2 && header_len <= raw.size() - 8 && raw[8] == '{') return kCodecSafetensorsWeight;
     }
     if (halo::bio::is_bio_candidate(raw)) return kCodecBioFastq;
+    if (halo::vcf::is_vcf_candidate(raw)) return kCodecBioVcf;
     if (jsonl_column_candidate(raw)) return kCodecJsonlColumnXz;
     if (csv_column_candidate(raw)) return kCodecCsvColumnZstd;
     if (has_llm && halo::is_probably_text(raw)) return kCodecLlmAcDet;
@@ -2442,6 +2472,7 @@ bool should_use_cdc_chunks(const std::vector<std::uint8_t>& raw, const PackOptio
            !csv_column_candidate(raw) &&
            !jsonl_column_candidate(raw) &&
            !halo::bio::is_bio_candidate(raw) &&
+           !halo::vcf::is_vcf_candidate(raw) &&
            !looks_like_native_weight_payload(raw);
 }
 
@@ -2485,6 +2516,7 @@ bool should_try_polyglot_split(const std::vector<std::uint8_t>& raw, const PackO
            !csv_column_candidate(raw) &&
            !jsonl_column_candidate(raw) &&
            !halo::bio::is_bio_candidate(raw) &&
+           !halo::vcf::is_vcf_candidate(raw) &&
            !looks_like_native_weight_payload(raw);
 }
 
@@ -2637,22 +2669,39 @@ bool plain_cm3_candidate_needed(const std::vector<std::uint8_t>& raw, const std:
 }
 
 void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options, const EncryptionContext& encryption_context) {
-    if (chunk.mapped_weight && chunk.mapped_weight->size > 0) {
-        const auto view = chunk.mapped_weight->span();
-        const bool is_gguf = (view.size() >= 4u && std::string_view(reinterpret_cast<const char*>(view.data()), 4) == "GGUF");
-        chunk.codec = is_gguf ? kCodecGgufWeight : kCodecSafetensorsWeight;
+    if (chunk.mapped_weight && chunk_raw_size(chunk) > 0) {
+        const auto view = mapped_chunk_span(chunk);
         std::vector<std::uint8_t> payload;
-        try {
-            payload = is_gguf ? halo_native_gguf::encode_payload(view)
-                              : halo_native_safetensors::encode_payload(view);
-        } catch (const std::exception&) {
-            if (options.requested_codec != "auto") throw;
-            if (view.size() < (1ull << 31)) {
-                chunk.codec = kCodecZstd;
-                payload = zstd_encode(std::vector<std::uint8_t>(view.begin(), view.end()), 3);
-            } else {
-                chunk.codec = kCodecRaw;
-                payload.assign(view.begin(), view.end());
+        if (chunk.mapped_bio || chunk.mapped_vcf) {
+            chunk.codec = chunk.mapped_vcf ? kCodecBioVcf : kCodecBioFastq;
+            try {
+                payload = chunk.mapped_vcf ? halo::vcf::encode_payload(view)
+                                           : halo::bio::encode_payload(view);
+            } catch (const std::exception&) {
+                if (options.requested_codec != "auto") throw;
+                if (view.size() < (1ull << 31)) {
+                    chunk.codec = kCodecZstd;
+                    payload = zstd_encode(std::vector<std::uint8_t>(view.begin(), view.end()), 3);
+                } else {
+                    chunk.codec = kCodecRaw;
+                    payload.assign(view.begin(), view.end());
+                }
+            }
+        } else {
+            const bool is_gguf = (view.size() >= 4u && std::string_view(reinterpret_cast<const char*>(view.data()), 4) == "GGUF");
+            chunk.codec = is_gguf ? kCodecGgufWeight : kCodecSafetensorsWeight;
+            try {
+                payload = is_gguf ? halo_native_gguf::encode_payload(view)
+                                  : halo_native_safetensors::encode_payload(view);
+            } catch (const std::exception&) {
+                if (options.requested_codec != "auto") throw;
+                if (view.size() < (1ull << 31)) {
+                    chunk.codec = kCodecZstd;
+                    payload = zstd_encode(std::vector<std::uint8_t>(view.begin(), view.end()), 3);
+                } else {
+                    chunk.codec = kCodecRaw;
+                    payload.assign(view.begin(), view.end());
+                }
             }
         }
         if (payload.size() >= view.size()) {
@@ -2666,7 +2715,8 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
         chunk.payload_sha256 = sha256_hex(chunk.stored_payload);
         chunk.chunk_encryption = std::move(enc);
         maybe_spill_chunk(chunk);
-        chunk.mapped_weight->drop_pages();
+        if (chunk.mapped_size != 0) chunk.mapped_weight->drop_range(chunk.mapped_offset, chunk.mapped_size);
+        else chunk.mapped_weight->drop_pages();
         return;
     }
     const int zstd_level = chunk.zstd_level != 0 ? chunk.zstd_level : (options.intent == "hot" ? 3 : 19);
@@ -2710,7 +2760,7 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
             chunk.codec = choose_codec(chunk.raw, options.requested_codec, !options.llm.model_path.empty());
         }
         const bool sniffed_weight = options.requested_codec == "auto" &&
-            (chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecBioFastq);
+            (chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecBioFastq || chunk.codec == kCodecBioVcf);
         bool incumbent_ready = false;
         if (chunk.codec == kCodecZstd && !chunk.exec_regions.empty() && cm3_lane_open() && !plain_cm3_needed()) {
             // The filtered zstd frame already stands in for the plain one: the filtered HCM3 candidate
@@ -2759,7 +2809,7 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
     // Standalone large binary streams (including tar) need the same context as
     // text. Keep automatic predictor histories bounded by the solid limit.
     if (cm3_lane_open() && chunk.codec != kCodecGgufWeight && chunk.codec != kCodecSafetensorsWeight &&
-        chunk.codec != kCodecBioFastq && chunk.codec != kCodecLlmAcDet) {
+        chunk.codec != kCodecBioFastq && chunk.codec != kCodecBioVcf && chunk.codec != kCodecLlmAcDet) {
         if (plain_cm3_needed()) {
             auto cm_payload = halo::cm3::encode(chunk.raw);
             if (cm_payload.size() < payload.size()) {
@@ -2805,7 +2855,7 @@ void encode_prepared_chunk(PreparedChunkPart& chunk, const PackOptions& options,
         }
     }
     if (options.requested_codec == "auto" && options.intent != "hot" && options.intent != "agent" &&
-        chunk.codec != kCodecBioFastq && halo::container_lane::candidate(chunk.raw)) {
+        chunk.codec != kCodecBioFastq && chunk.codec != kCodecBioVcf && halo::container_lane::candidate(chunk.raw)) {
         if (auto expanded = halo::container_lane::encode(chunk.raw, options.container_inflated_budget, nullptr, options.profile == "max" || options.enable_prior);
             expanded && expanded->size() + 16 < payload.size()) {
             chunk.codec = kCodecContainerCm3;
@@ -3603,19 +3653,69 @@ PreparedPackEntry load_pack_entry(const InputEntry& entry, const PackOptions& op
     const bool allow_weight_mmap =
         (options.requested_codec == "auto" || options.requested_codec == "safetensors-weight" || options.requested_codec == "gguf-weight") &&
         options.llm.model_path.empty() && !options.enable_context;
-    if (allow_weight_mmap) {
+    const bool allow_bio_mmap =
+        (options.requested_codec == "auto" || options.requested_codec == "bio-fastq" || options.requested_codec == "hfq1" || options.requested_codec == "fastq") &&
+        options.llm.model_path.empty() && !options.enable_context;
+    const bool allow_vcf_mmap =
+        (options.requested_codec == "auto" || options.requested_codec == "bio-vcf" || options.requested_codec == "hvc1" || options.requested_codec == "vcf") &&
+        options.llm.model_path.empty() && !options.enable_context;
+    if (allow_weight_mmap || allow_bio_mmap || allow_vcf_mmap) {
         std::error_code ec;
         const auto fsz = fs::file_size(entry.source, ec);
         if (!ec && fsz >= 8ull * 1024ull * 1024ull) {
-            if (auto mf = MappedFile::open_readonly(entry.source); mf && looks_like_weight_span(mf->span())) {
-                prepared.mapped_file = std::move(mf);
-                prepared.hash = sha256_hex(prepared.mapped_file->span());
-                prepared.mapped_file->drop_pages();
-                PreparedChunkPart part;
-                part.mapped_weight = prepared.mapped_file;
-                part.hash = prepared.hash;
-                prepared.chunks.push_back(std::move(part));
-                return prepared;
+            if (auto mf = MappedFile::open_readonly(entry.source); mf) {
+                if (allow_weight_mmap && looks_like_weight_span(mf->span())) {
+                    prepared.mapped_file = std::move(mf);
+                    prepared.hash = sha256_hex(prepared.mapped_file->span());
+                    prepared.mapped_file->drop_pages();
+                    PreparedChunkPart part;
+                    part.mapped_weight = prepared.mapped_file;
+                    part.hash = prepared.hash;
+                    prepared.chunks.push_back(std::move(part));
+                    return prepared;
+                }
+                const bool is_bio_stream = allow_bio_mmap && halo::bio::is_bio_stream_candidate(mf->span());
+                const bool is_vcf_stream = !is_bio_stream && allow_vcf_mmap && halo::vcf::is_vcf_stream_candidate(mf->span());
+                if (is_bio_stream || is_vcf_stream) {
+                    constexpr std::size_t kBioChunkTargetBytes = 64ull * 1024ull * 1024ull;
+                    const auto spans = is_vcf_stream
+                        ? halo::vcf::plan_vcf_chunks(mf->span(), kBioChunkTargetBytes)
+                        : halo::bio::plan_bio_chunks(mf->span(), kBioChunkTargetBytes);
+                    if (!spans.empty()) {
+                        prepared.mapped_file = std::move(mf);
+                        if (spans.size() == 1u) {
+                            prepared.hash = sha256_hex(prepared.mapped_file->span());
+                            prepared.mapped_file->drop_pages();
+                            PreparedChunkPart part;
+                            part.mapped_weight = prepared.mapped_file;
+                            part.mapped_offset = spans[0].first;
+                            part.mapped_size = spans[0].second;
+                            part.mapped_bio = is_bio_stream;
+                            part.mapped_vcf = is_vcf_stream;
+                            part.hash = prepared.hash;
+                            prepared.chunks.push_back(std::move(part));
+                        } else {
+                            halo::crypto::Sha256 file_hasher;
+                            prepared.chunks.reserve(spans.size());
+                            for (const auto& [off, len] : spans) {
+                                const auto slice = prepared.mapped_file->span().subspan(off, len);
+                                file_hasher.update(slice.data(), slice.size());
+                                PreparedChunkPart part;
+                                part.mapped_weight = prepared.mapped_file;
+                                part.mapped_offset = off;
+                                part.mapped_size = len;
+                                part.mapped_bio = is_bio_stream;
+                                part.mapped_vcf = is_vcf_stream;
+                                part.hash = sha256_hex(slice);
+                                prepared.mapped_file->drop_range(off, len);
+                                prepared.chunks.push_back(std::move(part));
+                            }
+                            prepared.hash = digest_to_hex(file_hasher.finish());
+                            prepared.mapped_file->drop_pages();
+                        }
+                        return prepared;
+                    }
+                }
             }
         }
     }
@@ -3657,7 +3757,8 @@ PreparedPackEntry load_pack_entry(const InputEntry& entry, const PackOptions& op
     prepared.ladder = image ? media_ladder(*image, prepared.raw) : halo::json(nullptr);
     if (options.enable_solid && options.requested_codec == "auto" && options.llm.model_path.empty() &&
         prepared.ladder.is_null() && prepared.chunks.size() == 1 && !looks_like_native_weight_payload(prepared.raw) &&
-        !halo::bio::is_bio_candidate(prepared.raw)) {
+        !halo::bio::is_bio_candidate(prepared.raw) &&
+        !halo::vcf::is_vcf_candidate(prepared.raw)) {
         const bool text_like = halo::is_probably_text(prepared.raw);
         const auto max_raw = text_like ? kSolidTextFileMaxRaw : kSolidSmallFileMaxRaw;
         prepared.chunks.front().defer_xz_for_solid = !prepared.raw.empty() && prepared.raw.size() <= max_raw;
@@ -3708,7 +3809,7 @@ std::vector<PreparedPackEntry> load_pack_entries_parallel(
 // group is rejected, and pack_archive encodes those on demand, so skip them here.
 bool defer_to_binary_groups(const PreparedPackEntry& entry, const PackOptions& options) {
     return options.intent == "hot" && options.enable_solid && options.requested_codec == "auto" &&
-           options.llm.model_path.empty() && !options.enable_delta && entry.chunks.size() >= 2;
+           options.llm.model_path.empty() && !options.enable_delta && !entry.mapped_file && entry.chunks.size() >= 2;
 }
 
 void encode_unique_entries(
@@ -3773,7 +3874,7 @@ void plan_file_chunk_groups(
     std::vector<WholeUnit> wholes;
     for (std::size_t entry_index = 0; entry_index < entries.size(); ++entry_index) {
         const auto& entry = entries[entry_index];
-        if (entry.chunks.size() < 2 || entry.polyglot_segmented || entry.raw.size() > kSolidWholeCorpusMaxRaw) continue;
+        if (entry.mapped_file || entry.chunks.size() < 2 || entry.polyglot_segmented || entry.raw.size() > kSolidWholeCorpusMaxRaw) continue;
         std::set<std::string> unique;
         std::size_t independent_bytes = 0;
         bool shared = false;
@@ -3823,7 +3924,7 @@ void plan_file_chunk_groups(
     std::vector<RangeUnit> ranges;
     for (std::size_t entry_index = 0; entry_index < entries.size(); ++entry_index) {
         const auto& entry = entries[entry_index];
-        if (entry.chunks.size() < 2 || entry.polyglot_segmented) continue;
+        if (entry.mapped_file || entry.chunks.size() < 2 || entry.polyglot_segmented) continue;
         std::size_t begin = 0;
         while (begin < entry.chunks.size()) {
             if (assigned.count(entry.chunks[begin].hash) != 0) {
@@ -4399,13 +4500,108 @@ void apply_gguf_delta_mst(
     }
 }
 
+std::optional<std::string> paired_r1_key_for_r2(const std::string& archive_path) {
+    static constexpr std::pair<std::string_view, std::string_view> kSuffixPairs[] = {
+        {"_2.fastq", "_1.fastq"},
+        {"_2.fq", "_1.fq"},
+        {"_R2.fastq", "_R1.fastq"},
+        {"_R2.fq", "_R1.fq"},
+        {"_R2_001.fastq", "_R1_001.fastq"},
+        {"_R2_001.fq", "_R1_001.fq"},
+        {".R2.fastq", ".R1.fastq"},
+        {".R2.fq", ".R1.fq"},
+    };
+    for (const auto& [r2s, r1s] : kSuffixPairs) {
+        if (archive_path.size() > r2s.size() &&
+            archive_path.compare(archive_path.size() - r2s.size(), r2s.size(), r2s) == 0) {
+            return archive_path.substr(0, archive_path.size() - r2s.size()) + std::string(r1s);
+        }
+    }
+    return std::nullopt;
+}
+
+void apply_bio_paired_deltas(
+    std::vector<PreparedPackEntry>& entries,
+    const PackOptions& options,
+    const EncryptionContext& encryption_context
+) {
+    if (options.requested_codec != "auto" || !options.llm.model_path.empty() || options.delta_depth == 0) return;
+    constexpr std::size_t kMaxPairedBytes = 512ull * 1024ull * 1024ull;
+    std::unordered_map<std::string, std::size_t> by_path;
+    by_path.reserve(entries.size() * 2u + 1u);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        by_path.emplace(entries[i].entry.archive_path, i);
+    }
+
+    struct PairJob {
+        std::size_t r1_idx = 0;
+        std::size_t r2_idx = 0;
+        std::optional<PreparedChunkPart> result;
+    };
+    std::vector<PairJob> jobs;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const auto r1_path = paired_r1_key_for_r2(entries[i].entry.archive_path);
+        if (!r1_path) continue;
+        const auto it = by_path.find(*r1_path);
+        if (it == by_path.end() || it->second == i) continue;
+        const auto r1_span = entry_bytes(entries[it->second]);
+        const auto r2_span = entry_bytes(entries[i]);
+        if (r1_span.empty() || r2_span.empty() || r1_span.size() > kMaxPairedBytes || r2_span.size() > kMaxPairedBytes) continue;
+        if (r1_span[0] != '@' || r2_span[0] != '@') continue;
+        if (!halo::bio::is_bio_candidate(r1_span) || !halo::bio::is_bio_candidate(r2_span)) continue;
+        jobs.push_back({it->second, i, std::nullopt});
+    }
+    if (jobs.empty()) return;
+
+    for (auto& job : jobs) {
+        auto& r1 = entries[job.r1_idx];
+        auto& r2 = entries[job.r2_idx];
+        std::vector<std::uint8_t> paired_payload;
+        try {
+            paired_payload = halo::bio::encode_paired_payload(entry_bytes(r2), entry_bytes(r1));
+        } catch (const std::exception&) {
+            continue;
+        }
+        if (paired_payload.size() >= entry_raw_size(r2)) continue;
+        auto [stored_payload, chunk_encryption] = encrypt_stored_payload(encryption_context, paired_payload, r2.hash);
+        const std::size_t existing = stored_size_for_entry(r2);
+        if (existing > 0u && stored_payload.size() >= existing) continue;
+        PreparedChunkPart part;
+        if (r2.mapped_file) {
+            part.mapped_weight = r2.mapped_file;
+            part.mapped_offset = 0;
+            part.mapped_size = r2.mapped_file->size;
+            part.mapped_bio = true;
+        } else {
+            part.raw = r2.raw;
+        }
+        part.hash = r2.hash;
+        part.codec = kCodecBioFastqPair;
+        part.delta_donor_index = job.r1_idx;
+        part.stored_payload = std::move(stored_payload);
+        part.payload_sha256 = sha256_hex(part.stored_payload);
+        part.chunk_encryption = std::move(chunk_encryption);
+        maybe_spill_chunk(part);
+        job.result = std::move(part);
+        if (r2.mapped_file) r2.mapped_file->drop_pages();
+        if (r1.mapped_file) r1.mapped_file->drop_pages();
+    }
+
+    for (auto& job : jobs) {
+        if (!job.result) continue;
+        auto& r2 = entries[job.r2_idx];
+        r2.chunks = {std::move(*job.result)};
+        r2.delta_chain_depth = 1u;
+    }
+}
+
 void apply_delta_donors(std::vector<PreparedPackEntry>& entries, const PackOptions& options, const EncryptionContext& encryption_context) {
     if (!options.enable_delta) return;
     for (std::size_t index = 0; index < entries.size(); ++index) {
         auto& entry = entries[index];
         if (entry.mapped_file) continue;
         if (!entry.chunks.empty() &&
-            (entry.chunks.front().codec == kCodecSafetensorsDelta || entry.chunks.front().codec == kCodecGgufDelta)) continue;
+            (entry.chunks.front().codec == kCodecSafetensorsDelta || entry.chunks.front().codec == kCodecGgufDelta || entry.chunks.front().codec == kCodecBioFastqPair)) continue;
         const bool has_sketch = entry.file_sketch.has_value() || entry.syncmer_sketch.count > 0;
         if (entry.raw.size() < kDeltaMinRawBytes || !has_sketch || options.delta_depth == 0) continue;
         std::optional<std::size_t> donor_index;
@@ -4505,6 +4701,7 @@ std::vector<PreparedPackEntry> prepare_pack_entries(
         // skips wasted standalone HSN2/HGN2 work on derived checkpoints!
         apply_safetensors_delta_mst(prepared, options, encryption_context);
         apply_gguf_delta_mst(prepared, options, encryption_context);
+        apply_bio_paired_deltas(prepared, options, encryption_context);
         encode_unique_entries(prepared, options, encryption_context, parallel);
     }
     apply_delta_donors(prepared, options, encryption_context);
@@ -4651,7 +4848,7 @@ void pack_archive(const fs::path& source, const fs::path& archive, const PackOpt
         std::size_t workers = 1;
         if (effective_options.requested_codec == "auto" && effective_options.llm.model_path.empty()) {
             std::vector<std::size_t> sizes(pending.size());
-            for (std::size_t i = 0; i < pending.size(); ++i) sizes[i] = pending[i]->raw.size();
+            for (std::size_t i = 0; i < pending.size(); ++i) sizes[i] = chunk_raw_size(*pending[i]);
             order = longest_first(sizes);
             workers = worker_count_for(pending.size());
         }
@@ -4783,16 +4980,19 @@ void pack_archive(const fs::path& source, const fs::path& archive, const PackOpt
         const bool is_image = !prepared.ladder.is_null();
         const bool cdc_file = prepared.chunks.size() != 1 || prepared.chunks.front().hash != prepared.hash;
         const auto first_codec = prepared.chunks.empty() ? kCodecRaw : prepared.chunks.front().codec;
-        const std::string codec_layer = cdc_file ? "native-cdc-zstd" : "native-" + codec_name(first_codec);
+        const bool bio_multi_chunk = (first_codec == kCodecBioFastq || first_codec == kCodecBioVcf || first_codec == kCodecBioFastqPair);
+        const std::string codec_layer = (cdc_file && !bio_multi_chunk) ? "native-cdc-zstd" : "native-" + codec_name(first_codec);
         const bool text_codec = first_codec == kCodecLlmAc || first_codec == kCodecLlmAcHrr || first_codec == kCodecLlmAcDet || first_codec == kCodecCsvColumnZstd || first_codec == kCodecCsvColumnXz || first_codec == kCodecJsonlColumnXz;
-        const halo::json modality = is_image ? halo::json("image") : (first_codec == kCodecBioFastq ? halo::json("genomics") : (text_codec ? halo::json("text") : ((first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight || first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta) ? halo::json("weight") : halo::json("binary"))));
+        const halo::json modality = is_image ? halo::json("image") : ((first_codec == kCodecBioFastq || first_codec == kCodecBioVcf || first_codec == kCodecBioFastqPair) ? halo::json("genomics") : (text_codec ? halo::json("text") : ((first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight || first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta) ? halo::json("weight") : halo::json("binary"))));
         files.push_back(file_record(prepared.entry, entry_raw_size(prepared), prepared.hash, chunk_refs, codec_layer, modality, prepared.ladder));
         if (options.enable_index) { if (auto bundle = halo::hrr_bundle_chunk_refs(file_chunk_hashes, hrr_chunk_vectors)) hrr_file_bundles[prepared.entry.archive_path] = *bundle; }
         if (options.enable_context) context_entries.push_back({prepared.entry.archive_path, prepared.raw});
         if (options.enable_index && indexable_payload) {
             auto counts = halo::path_tokens(prepared.entry.archive_path);
-            auto body_tokens = halo::tokenize_bytes(prepared.raw);
-            counts.insert(counts.end(), body_tokens.begin(), body_tokens.end());
+            if (!prepared.raw.empty()) {
+                auto body_tokens = halo::tokenize_bytes(prepared.raw);
+                counts.insert(counts.end(), body_tokens.begin(), body_tokens.end());
+            }
             for (const auto& token : counts) terms[token][prepared.entry.archive_path] += 1;
         }
     }
@@ -4807,7 +5007,7 @@ void pack_archive(const fs::path& source, const fs::path& archive, const PackOpt
             {"codec", chunk.codec},
             {"codec_name", chunk.codec_name},
             {"fidelity", "L4"},
-            {"modality", chunk.codec == kCodecBioFastq ? "genomics" : ((chunk.codec == kCodecLlmAc || chunk.codec == kCodecLlmAcHrr || chunk.codec == kCodecLlmAcDet || chunk.codec == kCodecCsvColumnZstd || chunk.codec == kCodecCsvColumnXz || chunk.codec == kCodecJsonlColumnXz) ? "text" : ((chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecSafetensorsDelta || chunk.codec == kCodecGgufDelta) ? "weight" : "binary"))},
+            {"modality", (chunk.codec == kCodecBioFastq || chunk.codec == kCodecBioVcf || chunk.codec == kCodecBioFastqPair) ? "genomics" : ((chunk.codec == kCodecLlmAc || chunk.codec == kCodecLlmAcHrr || chunk.codec == kCodecLlmAcDet || chunk.codec == kCodecCsvColumnZstd || chunk.codec == kCodecCsvColumnXz || chunk.codec == kCodecJsonlColumnXz) ? "text" : ((chunk.codec == kCodecGgufWeight || chunk.codec == kCodecSafetensorsWeight || chunk.codec == kCodecSafetensorsDelta || chunk.codec == kCodecGgufDelta) ? "weight" : "binary"))},
             {"encrypted", chunk.encrypted},
             {"encryption", chunk.encryption},
             {"payload_sha256", chunk.payload_sha256},
@@ -4866,7 +5066,7 @@ void pack_archive(const fs::path& source, const fs::path& archive, const PackOpt
         for (std::size_t f = 0; f < prepared_entries.size(); ++f) {
             const auto first_codec = prepared_entries[f].chunks.empty() ? kCodecRaw : prepared_entries[f].chunks.front().codec;
             if (first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight || first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta) continue;
-            mover_docs.push_back(halo::mover::DocInput{static_cast<std::uint32_t>(f), prepared_entries[f].raw});
+            mover_docs.push_back(halo::mover::DocInput{static_cast<std::uint32_t>(f), entry_bytes(prepared_entries[f])});
         }
         const auto hmvr_bytes = halo::mover::encode_section(halo::mover::build_index(mover_docs));
         trailer_sections["hmvr"] = write_binary_section(out, "hmvr", "halo-hmvr1", hmvr_bytes);
@@ -5078,7 +5278,7 @@ void prefetch_decoded_chunks(
             const auto chunk_it = chunks_it->find(hash);
             if (chunk_it == chunks_it->end() || decoded_chunk_cache.count(hash) != 0 || !seen.insert(hash).second) continue;
             const int codec = chunk_it->value("codec", kCodecRaw);
-            if (codec == kCodecDeltaZstd || codec == kCodecSafetensorsDelta || codec == kCodecGgufDelta || codec == kCodecLlmAc || codec == kCodecLlmAcHrr || codec == kCodecLlmAcDet) continue;
+            if (codec == kCodecDeltaZstd || codec == kCodecSafetensorsDelta || codec == kCodecGgufDelta || codec == kCodecBioFastqPair || codec == kCodecLlmAc || codec == kCodecLlmAcHrr || codec == kCodecLlmAcDet) continue;
             const auto ref_size = ref.value("size", 0ULL);
             units.push_back({hash, ref_size, static_cast<std::size_t>(chunk_it->value("original_size", ref_size)), std::nullopt});
         }
@@ -5240,6 +5440,15 @@ std::span<const std::uint8_t> decode_file_entry_at(
                     auto stored = read_stored_chunk(archive, chunk, hash, encryption_context);
                     decoded = halo_native_safetensors::decode_delta_payload(stored, donor_raw);
                 }
+            } else if (codec == kCodecBioFastqPair) {
+                const auto delta = chunk.value("delta", halo::json::object());
+                const auto donor = delta.value("donor", files.size());
+                if (donor >= files.size() || donor == file_index) {
+                    throw std::runtime_error("invalid bio paired-end donor for " + file.value("path", std::string()));
+                }
+                const auto donor_raw = decode_file_entry_at(archive, metadata, files, donor, encryption_context, cache, decoded_chunk_cache, visiting, depth + 1);
+                auto stored = read_stored_chunk(archive, chunk, hash, encryption_context);
+                decoded = halo::bio::decode_paired_payload(stored, donor_raw);
             } else if (codec == kCodecGgufDelta) {
                 const auto delta = chunk.value("delta", halo::json::object());
                 const auto donor = delta.value("donor", files.size());
@@ -5596,7 +5805,7 @@ HatchPlan make_hatch_plan(const halo::json& metadata) {
             const auto hash = ref.value("hash", std::string());
             if (!chunks.contains(hash)) throw std::runtime_error("manifest references unknown chunk " + hash);
             const auto& chunk = chunks.at(hash);
-            if (chunk.value("codec", kCodecRaw) == kCodecDeltaZstd || chunk.value("codec", kCodecRaw) == kCodecSafetensorsDelta || chunk.value("codec", kCodecRaw) == kCodecGgufDelta) {
+            if (chunk.value("codec", kCodecRaw) == kCodecDeltaZstd || chunk.value("codec", kCodecRaw) == kCodecSafetensorsDelta || chunk.value("codec", kCodecRaw) == kCodecGgufDelta || chunk.value("codec", kCodecRaw) == kCodecBioFastqPair) {
                 throw std::runtime_error("in-place unpack does not support delta-coded chunks (they decode from other files); use a normal unpack");
             }
             HatchPiece piece;
@@ -6956,6 +7165,9 @@ std::string short_codec_badge(int codec, const std::string& cname, bool is_delta
     if (codec == kCodecSafetensorsDelta) return "HSN3 Δ";
     if (codec == kCodecGgufWeight) return "HGN2 root";
     if (codec == kCodecGgufDelta) return "HGD2 Δ";
+    if (codec == kCodecBioFastq) return "HFQ1";
+    if (codec == kCodecBioFastqPair) return "HFQ1-PE Δ";
+    if (codec == kCodecBioVcf) return "HVC1";
     if (codec == kCodecDeltaZstd) return "Δ-zstd";
     if (is_delta) return cname + " Δ";
     return cname;
@@ -7778,7 +7990,7 @@ void append_archive(
                     {"codec", part.codec},
                     {"codec_name", codec_name(part.codec)},
                     {"fidelity", "L4"},
-                    {"modality", part.codec == kCodecBioFastq ? "genomics" : (is_w ? "weight" : "binary")},
+                    {"modality", (part.codec == kCodecBioFastq || part.codec == kCodecBioVcf) ? "genomics" : (is_w ? "weight" : "binary")},
                     {"encrypted", encryption_context.enabled},
                     {"encryption", part.chunk_encryption},
                     {"payload_sha256", part.payload_sha256},
@@ -7804,7 +8016,7 @@ void append_archive(
         const bool is_image = !pe.ladder.is_null();
         const bool is_w = (first_codec == kCodecGgufWeight || first_codec == kCodecSafetensorsWeight ||
                            first_codec == kCodecSafetensorsDelta || first_codec == kCodecGgufDelta);
-        const halo::json modality = is_image ? halo::json("image") : (first_codec == kCodecBioFastq ? halo::json("genomics") : (is_w ? halo::json("weight") : halo::json("binary")));
+        const halo::json modality = is_image ? halo::json("image") : ((first_codec == kCodecBioFastq || first_codec == kCodecBioVcf) ? halo::json("genomics") : (is_w ? halo::json("weight") : halo::json("binary")));
         files.push_back(file_record(pe.entry, entry_raw_size(pe), pe.hash, chunk_refs, "native-" + codec_name(first_codec), modality, pe.ladder));
     }
 
