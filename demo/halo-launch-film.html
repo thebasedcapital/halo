@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HALO — Memory Without Constraint</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #030406;
+    color: #e2e8f0;
+    font-family: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #stage-wrap {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #020305;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    max-width: 177.78vh;
+    max-height: 56.25vw;
+    display: block;
+    background: #030406;
+    box-shadow: 0 0 80px rgba(0, 0, 0, 0.9);
+  }
+  body.capture-mode canvas {
+    width: 1920px;
+    height: 1080px;
+    max-width: none;
+    max-height: none;
+    box-shadow: none;
+  }
+  #hud {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: rgba(8, 11, 16, 0.86);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 999px;
+    backdrop-filter: blur(10px);
+    z-index: 20;
+    font-size: 12px;
+    transition: opacity 0.25s;
+  }
+  body.capture-mode #hud { display: none !important; }
+  #hud button {
+    background: rgba(30, 41, 59, 0.8);
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    font: inherit;
+    letter-spacing: 0.04em;
+  }
+  #hud button:hover { border-color: #22d3ee; color: #22d3ee; }
+  #hud input[type="range"] { width: 220px; accent-color: #22d3ee; cursor: pointer; }
+  #time-label { min-width: 82px; text-align: right; color: #94a3b8; }
+</style>
+</head>
+<body>
+<div id="stage-wrap">
+  <canvas id="c" width="1920" height="1080"></canvas>
+</div>
+<div id="hud">
+  <button id="btn-play">PAUSE</button>
+  <button id="btn-restart">REPLAY</button>
+  <button id="btn-audio">AUDIO: OFF</button>
+  <input id="scrub" type="range" min="0" max="34" step="0.01" value="0">
+  <span id="time-label">00.00 / 34.00s</span>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const W = 1920;
+  const H = 1080;
+  const DURATION = 34.0;
+  const params = new URLSearchParams(window.location.search);
+  const CAPTURE_MODE = params.get('capture') === '1';
+  if (CAPTURE_MODE) document.body.classList.add('capture-mode');
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  const SANS = 'system-ui, -apple-system, "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif';
+  const MONO = '"JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace';
+
+  // --- Deterministic PRNG ---
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const invLerp = (a, b, v) => clamp((v - a) / (b - a), 0, 1);
+  const easeOutCubic = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const easeInOutCubic = t => {
+    const x = clamp(t, 0, 1);
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  };
+  const easeOutExpo = t => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t, 0, 1)));
+
+  // --- Pre-generated deterministic scene geometry ---
+  const rng = mulberry32(20261129);
+
+  // Dystopian monolith server towers (Act I)
+  const towers = [];
+  for (let i = 0; i < 68; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const x = side * (160 + rng() * 1450);
+    const z = 140 + rng() * 2400;
+    const w = 55 + rng() * 140;
+    const h = 240 + rng() * 760;
+    const rows = 8 + Math.floor(rng() * 18);
+    const blinkSeed = rng() * 100;
+    const alert = rng() < 0.34;
+    towers.push({ x, z, w, h, rows, blinkSeed, alert });
+  }
+  towers.sort((a, b) => b.z - a.z);
+
+  // 3D Particles that collapse from dystopian data storm into the Halo torus
+  const NUM_PARTICLES = 760;
+  const particles = [];
+  for (let i = 0; i < NUM_PARTICLES; i++) {
+    // Chaos start (Act I storm)
+    const cx = (rng() - 0.5) * 2600;
+    const cy = (rng() - 0.5) * 1400;
+    const cz = (rng() - 0.5) * 1400;
+    // Target on horizontal XZ Halo torus (cinematic orbital ring)
+    const u = rng() * Math.PI * 2;
+    const v = rng() * Math.PI * 2;
+    const R = 370 + (rng() - 0.5) * 26;
+    const r = 46 + (rng() - 0.5) * 18;
+    const tx = (R + r * Math.cos(v)) * Math.cos(u);
+    const ty = r * Math.sin(v);
+    const tz = (R + r * Math.cos(v)) * Math.sin(u);
+    const tone = rng();
+    particles.push({
+      cx, cy, cz, tx, ty, tz, u,
+      size: 1.3 + rng() * 2.6,
+      speed: 0.4 + rng() * 1.1,
+      tone
+    });
+  }
+
+  // Ambient floating dust motes
+  const dust = [];
+  for (let i = 0; i < 140; i++) {
+    dust.push({
+      x: rng() * W,
+      y: rng() * H,
+      vx: (rng() - 0.5) * 18,
+      vy: -6 - rng() * 16,
+      s: 0.8 + rng() * 1.8,
+      a: 0.08 + rng() * 0.28
+    });
+  }
+
+  // Real verified HALO receipts (Act III)
+  const RECEIPTS = [
+    {
+      cat: 'AI WEIGHTS · SAFETENSORS',
+      name: 'Qwen3-8B + DeepSeek-R1-0528 (5 BF16 models, 21 shards)',
+      rawVal: 80.66, rawUnit: 'GB',
+      compVal: 39.97, compUnit: 'GB',
+      finalFrac: 39.97 / 80.66,
+      ghostFrac: 63.34 / 80.66, ghostLabel: 'tar+zstd 63.3 GB',
+      badge: '2.02× LOSSLESS',
+      sub: '-50.44% · 40.69 GB reclaimed · HSN2+HSN3',
+      color: '#f59e0b'
+    },
+    {
+      cat: 'AI WEIGHTS · Q4_K_M GGUF',
+      name: 'Inkling-2-Mini 3× Q4_K_M fine-tunes',
+      rawVal: 52.52, rawUnit: 'GB',
+      compVal: 19.31, compUnit: 'GB',
+      finalFrac: 19.31 / 52.52,
+      ghostFrac: 48.99 / 52.52, ghostLabel: 'zstd 49.0 GB',
+      badge: '2.72× LOSSLESS',
+      sub: '-63.24% · 9.4× more savings than zstd · HGN2+HGD2',
+      color: '#f59e0b'
+    },
+    {
+      cat: 'HUMAN GENOME · GTF ANNOTATION',
+      name: 'GENCODE v47 full human genome (2.23M intervals)',
+      rawVal: 1050.85, rawUnit: 'MB',
+      compVal: 15.71, compUnit: 'MB',
+      finalFrac: 0.045,
+      ghostFrac: 0.24, ghostLabel: 'gzip 36.2 MB',
+      badge: '66.9× LOSSLESS',
+      sub: '1.19 GB/s unpack · 29 ms region query (1/126 blocks) · HBG1',
+      color: '#22d3ee'
+    },
+    {
+      cat: 'HUMAN COHORT · DIPLOID VCF',
+      name: '1000 Genomes chr22 (2,504 diploid human samples)',
+      rawVal: 203.43, rawUnit: 'MB',
+      compVal: 0.80, compUnit: 'MB',
+      finalFrac: 0.028,
+      ghostFrac: 0.16, ghostLabel: 'gzip 3.24 MB',
+      badge: '253.3× DUAL-PBWT',
+      sub: '803 KB total · 1.02 GB/s unpack · Tabix-free · HVC1',
+      color: '#22d3ee'
+    },
+    {
+      cat: 'ALIGNED READS · BINARY .BAM',
+      name: '1000 Genomes HG00105 chr20 exome (1.16M reads)',
+      rawVal: 119.16, rawUnit: 'MB',
+      compVal: 75.96, compUnit: 'MB',
+      finalFrac: 75.96 / 119.16,
+      ghostFrac: 1.0, ghostLabel: 'zstd/xz 119.2 MB (0%)',
+      badge: '1.57× < .BAM',
+      sub: 'NO reference FASTA · 0.377 bpb DNA · exact BGZF .bam · HBM1',
+      color: '#38bdf8'
+    }
+  ];
+
+  // --- Shared visual helpers ---
+  function drawBackground(t, warmth, alertLevel) {
+    const g = ctx.createRadialGradient(W * 0.5, H * 0.48, 40, W * 0.5, H * 0.5, W * 0.72);
+    const r0 = Math.round(lerp(7, 28, alertLevel) + warmth * 16);
+    const g0 = Math.round(lerp(10, 8, alertLevel) + warmth * 8);
+    const b0 = Math.round(lerp(18, 12, alertLevel) + (1 - alertLevel) * 10);
+    g.addColorStop(0, `rgb(${r0},${g0},${b0})`);
+    g.addColorStop(0.55, '#05070c');
+    g.addColorStop(1, '#020305');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawDust(t, alphaMul = 1, tint = '#22d3ee') {
+    ctx.save();
+    ctx.fillStyle = tint;
+    for (const d of dust) {
+      const x = ((d.x + d.vx * t) % W + W) % W;
+      const y = ((d.y + d.vy * t) % H + H) % H;
+      ctx.globalAlpha = d.a * alphaMul;
+      ctx.fillRect(x, y, d.s, d.s);
+    }
+    ctx.restore();
+  }
+
+  function drawCinemaFrame(t, sectorLabel, accent = '#22d3ee') {
+    // Subtle scanlines
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+    for (let y = 0; y < H; y += 4) {
+      ctx.fillRect(0, y, W, 1);
+    }
+    // Vignette
+    const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.28, W * 0.5, H * 0.5, W * 0.68);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.62)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle widescreen cinema bars (52px top & bottom)
+    ctx.fillStyle = '#020305';
+    ctx.fillRect(0, 0, W, 52);
+    ctx.fillRect(0, H - 52, W, 52);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.fillRect(0, 52, W, 1);
+    ctx.fillRect(0, H - 53, W, 1);
+
+    // Top telemetry strip
+    const sec = Math.floor(t);
+    const frm = Math.floor((t - sec) * 60);
+    const tc = `00:00:${String(sec).padStart(2, '0')}:${String(frm).padStart(2, '0')}`;
+    ctx.font = `600 13px ${MONO}`;
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const blink = Math.floor(t * 2) % 2 === 0;
+    ctx.fillStyle = blink ? accent : 'rgba(148,163,184,0.35)';
+    ctx.beginPath();
+    ctx.arc(46, 26, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.75)';
+    ctx.fillText(`HALO // ${sectorLabel}`, 62, 26);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.68)';
+    ctx.fillText(`TC ${tc}  ·  ZERO_FLOAT  ·  SHA-256`, W - 46, 26);
+
+    // Bottom progress bar
+    const prog = clamp(t / DURATION, 0, 1);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.fillRect(46, H - 27, W - 92, 2);
+    ctx.fillStyle = accent;
+    ctx.fillRect(46, H - 27, (W - 92) * prog, 2);
+    ctx.restore();
+  }
+
+  function drawGlitchBurst(t, intensity) {
+    if (intensity <= 0.01) return;
+    const gr = mulberry32(Math.floor(t * 60) * 997 + 17);
+    ctx.save();
+    const strips = Math.floor(6 + intensity * 18);
+    for (let i = 0; i < strips; i++) {
+      const y = gr() * H;
+      const h = 2 + gr() * (14 * intensity);
+      const x = (gr() - 0.5) * 140 * intensity;
+      ctx.fillStyle = gr() < 0.5
+        ? `rgba(34, 211, 238, ${0.14 * intensity})`
+        : `rgba(245, 158, 11, ${0.16 * intensity})`;
+      ctx.fillRect(x, y, W, h);
+    }
+    ctx.restore();
+  }
+
+  // --- ACT I (0.0s - 7.5s): THE DATA COLLAPSE ---
+  function renderAct1(t) {
+    const p = invLerp(0, 7.5, t);
+    drawBackground(t, 0.18, 0.75 * (1 - p * 0.25));
+
+    // Perspective horizon grid + volumetric dystopian haze
+    const horizonY = H * 0.58;
+    const haze = ctx.createLinearGradient(0, horizonY - 260, 0, horizonY + 180);
+    haze.addColorStop(0, 'rgba(239, 68, 68, 0)');
+    haze.addColorStop(0.58, 'rgba(239, 68, 68, 0.22)');
+    haze.addColorStop(0.66, 'rgba(245, 158, 11, 0.16)');
+    haze.addColorStop(1, 'rgba(3, 4, 8, 0)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, horizonY - 260, W, 440);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.24)';
+    ctx.lineWidth = 1;
+    const speedZ = t * 240;
+    for (let i = 1; i <= 18; i++) {
+      const z = ((i * 140 - (speedZ % 140)) + 140);
+      const sy = horizonY + (420 * 140) / z;
+      if (sy > H) continue;
+      ctx.globalAlpha = clamp((sy - horizonY) / 340, 0, 0.58);
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.lineTo(W, sy);
+      ctx.stroke();
+    }
+    for (let gx = -12; gx <= 12; gx++) {
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5 + gx * 36, horizonY);
+      ctx.lineTo(W * 0.5 + gx * 340, H);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Brutalist server monolith skyline moving toward camera
+    ctx.save();
+    const focal = 620;
+    for (const tw of towers) {
+      let z = tw.z - t * 145;
+      while (z < 90) z += 2450;
+      const scale = focal / z;
+      const sx = W * 0.5 + tw.x * scale;
+      const sw = tw.w * scale;
+      const sh = tw.h * scale;
+      const sy = horizonY + 180 * scale - sh;
+      if (sx + sw < -50 || sx > W + 50) continue;
+      const depthFade = clamp(1 - z / 2500, 0.14, 0.96);
+
+      // Monolith body
+      ctx.fillStyle = `rgba(11, 14, 22, ${0.96 * depthFade})`;
+      ctx.fillRect(sx, sy, sw, sh);
+      ctx.strokeStyle = tw.alert
+        ? `rgba(239, 68, 68, ${0.56 * depthFade})`
+        : `rgba(148, 163, 184, ${0.28 * depthFade})`;
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(sx, sy, sw, sh);
+
+      // Server rack indicator slits
+      const step = sh / (tw.rows + 1);
+      for (let r = 1; r <= tw.rows; r++) {
+        const pulse = Math.sin(t * 4.5 + tw.blinkSeed + r * 1.7);
+        if (pulse < 0.1) continue;
+        ctx.fillStyle = tw.alert
+          ? `rgba(239, 68, 68, ${0.86 * depthFade})`
+          : `rgba(245, 158, 11, ${0.54 * depthFade})`;
+        ctx.fillRect(sx + sw * 0.15, sy + r * step, sw * 0.70, Math.max(1.5, 2.8 * scale));
+      }
+    }
+    ctx.restore();
+
+    // Subtle dark backdrop behind headline for razor contrast
+    const band = ctx.createLinearGradient(0, H * 0.30, 0, H * 0.68);
+    band.addColorStop(0, 'rgba(3,4,8,0)');
+    band.addColorStop(0.28, 'rgba(3,4,8,0.74)');
+    band.addColorStop(0.72, 'rgba(3,4,8,0.74)');
+    band.addColorStop(1, 'rgba(3,4,8,0)');
+    ctx.fillStyle = band;
+    ctx.fillRect(0, H * 0.30, W, H * 0.38);
+
+    // Kinetic dystopian narrative beats
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Top micro alert
+    const warnAlpha = easeOutCubic(invLerp(0.15, 0.7, t));
+    ctx.globalAlpha = warnAlpha * 0.85;
+    ctx.font = `600 18px ${MONO}`;
+    ctx.fillStyle = '#ef4444';
+    ctx.fillText('SYSTEM TELEMETRY // EXABYTE STORAGE WALL DETECTED', W * 0.5, H * 0.34);
+
+    // Beat 1: 0.3 - 2.3s
+    if (t < 2.55) {
+      const a = easeOutCubic(invLerp(0.25, 0.75, t)) * (1 - easeInOutCubic(invLerp(2.05, 2.5, t)));
+      ctx.globalAlpha = a;
+      ctx.font = `800 84px ${SANS}`;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText('WE TRAINED INTELLIGENCE.', W * 0.5, H * 0.48);
+      ctx.font = `500 26px ${MONO}`;
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('HUNDREDS OF GIGABYTES PER MODEL FAMILY', W * 0.5, H * 0.57);
+    }
+
+    // Beat 2: 2.45 - 4.75s
+    if (t >= 2.4 && t < 4.9) {
+      const a = easeOutCubic(invLerp(2.45, 2.95, t)) * (1 - easeInOutCubic(invLerp(4.4, 4.85, t)));
+      ctx.globalAlpha = a;
+      ctx.font = `800 84px ${SANS}`;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText('WE SEQUENCED LIFE.', W * 0.5, H * 0.48);
+      ctx.font = `500 26px ${MONO}`;
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('PETABYTES OF FASTQ · VCF · GTF · BAM', W * 0.5, H * 0.57);
+    }
+
+    // Beat 3: 4.8 - 7.5s
+    if (t >= 4.75) {
+      const a = easeOutCubic(invLerp(4.8, 5.25, t)) * (1 - easeInOutCubic(invLerp(7.1, 7.5, t)));
+      ctx.globalAlpha = a;
+      ctx.font = `800 74px ${SANS}`;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText('AND STORED IT IN 1992 ARCHIVES.', W * 0.5, H * 0.47);
+      ctx.font = `600 25px ${MONO}`;
+      ctx.fillStyle = '#ef4444';
+      ctx.fillText('DEAD BLOBS  ·  0% GAIN ON .BAM  ·  6.7% ON GGUF  ·  UNPACK TO READ', W * 0.5, H * 0.57);
+    }
+    ctx.restore();
+
+    drawDust(t, 0.8, '#ef4444');
+    // Glitch flicker on transition out
+    if (t > 7.0) drawGlitchBurst(t, invLerp(7.0, 7.5, t) * 1.1);
+    drawCinemaFrame(t, 'ACT I // THE STORAGE WALL', '#ef4444');
+  }
+
+  // --- Helper: Draw 3D Rotating Halo Ring ---
+  function drawHaloRing(t, collapseProgress, cx, cy, scaleMul, alphaMul) {
+    ctx.save();
+    // Steady cinematic tilt so the horizontal torus always frames H A L O cleanly
+    const rotX = 0.56 + Math.sin(t * 0.32) * 0.06;
+    const rotZ = Math.sin(t * 0.25) * 0.06;
+    const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+    const cosZ = Math.cos(rotZ), sinZ = Math.sin(rotZ);
+    const focal = 920;
+
+    // Soft core aura
+    const aura = ctx.createRadialGradient(cx, cy, 40 * scaleMul, cx, cy, 460 * scaleMul);
+    aura.addColorStop(0, `rgba(34, 211, 238, ${0.15 * alphaMul})`);
+    aura.addColorStop(0.55, `rgba(245, 158, 11, ${0.10 * alphaMul})`);
+    aura.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 460 * scaleMul, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp orbital vector rings aligned with the 3D XZ torus tilt
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scaleMul, scaleMul);
+    ctx.globalAlpha = 0.38 * alphaMul * collapseProgress;
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 355, 195, rotZ, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#f59e0b';
+    ctx.globalAlpha = 0.28 * alphaMul * collapseProgress;
+    ctx.setLineDash([8, 14]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 415, 228, -rotZ * 0.8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // 3D particles orbiting continuously around the Halo ring
+    const cp = easeOutExpo(collapseProgress);
+    for (let i = 0; i < NUM_PARTICLES; i++) {
+      const pt = particles[i];
+      const spin = t * 0.42 * pt.speed;
+      const cosA = Math.cos(spin);
+      const sinA = Math.sin(spin);
+      const rx0 = pt.tx * cosA - pt.tz * sinA;
+      const rz0 = pt.tx * sinA + pt.tz * cosA;
+      const ry0 = pt.ty;
+
+      const x = lerp(pt.cx, rx0, cp);
+      const y = lerp(pt.cy, ry0, cp);
+      const z = lerp(pt.cz, rz0, cp);
+
+      // Apply steady X tilt then gentle Z roll
+      const y1 = y * cosX - z * sinX;
+      const z1 = y * sinX + z * cosX;
+      const x2 = x * cosZ - y1 * sinZ;
+      const y2 = x * sinZ + y1 * cosZ;
+
+      const depth = focal / (focal + z1 + 520);
+      if (depth <= 0.05) continue;
+      const sx = cx + x2 * depth * scaleMul;
+      const sy = cy + y2 * depth * scaleMul;
+      const sz = pt.size * depth * (0.85 + 0.55 * scaleMul);
+
+      ctx.globalAlpha = clamp(depth * 1.18 * alphaMul, 0.08, 0.96);
+      ctx.fillStyle = pt.tone < 0.52 ? '#22d3ee' : (pt.tone < 0.88 ? '#f59e0b' : '#f8fafc');
+      ctx.fillRect(sx - sz * 0.5, sy - sz * 0.5, sz, sz);
+    }
+    ctx.restore();
+  }
+
+  // --- ACT II (7.5s - 13.0s): ENTER HALO ---
+  function renderAct2(t) {
+    const local = t - 7.5;
+    drawBackground(t, 0.35, Math.max(0, 0.5 - local * 0.4));
+
+    const collapse = invLerp(0, 2.2, local);
+    drawHaloRing(t, collapse, W * 0.5, H * 0.48, 1.05, 1.0);
+
+    // Shockwave ring on impact
+    if (local < 1.35) {
+      const sp = easeOutCubic(local / 1.35);
+      ctx.save();
+      ctx.strokeStyle = `rgba(34, 211, 238, ${(1 - sp) * 0.7})`;
+      ctx.lineWidth = 3 * (1 - sp);
+      ctx.beginPath();
+      ctx.arc(W * 0.5, H * 0.48, 60 + sp * 780, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Center HALO title reveal
+    const titleIn = easeOutCubic(invLerp(0.85, 1.75, local));
+    const fadeOut = 1 - easeInOutCubic(invLerp(4.85, 5.5, local));
+    const alpha = titleIn * fadeOut;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Glassy dark scrim behind letters
+    const scrim = ctx.createRadialGradient(W * 0.5, H * 0.48, 20, W * 0.5, H * 0.48, 340);
+    scrim.addColorStop(0, 'rgba(3, 5, 10, 0.84)');
+    scrim.addColorStop(1, 'rgba(3, 5, 10, 0)');
+    ctx.fillStyle = scrim;
+    ctx.beginPath();
+    ctx.arc(W * 0.5, H * 0.48, 340, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = `800 132px ${SANS}`;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText('H A L O', W * 0.5, H * 0.455);
+
+    const subIn = easeOutCubic(invLerp(1.65, 2.35, local));
+    ctx.globalAlpha = subIn * fadeOut;
+    ctx.font = `600 28px ${MONO}`;
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillText('WHERE MEMORY IS NO LONGER A CONSTRAINT.', W * 0.5, H * 0.565);
+
+    const specIn = easeOutCubic(invLerp(2.3, 3.0, local));
+    ctx.globalAlpha = specIn * fadeOut * 0.85;
+    ctx.font = `500 19px ${MONO}`;
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText('1 C++20 BINARY   ·   0 DEPENDENCIES   ·   0 FLOATS   ·   100% SHA-256 BIT-EXACT', W * 0.5, H * 0.635);
+    ctx.restore();
+
+    drawDust(t, 0.75, '#22d3ee');
+    if (local < 0.32) drawGlitchBurst(t, (1 - local / 0.32) * 0.85);
+    drawCinemaFrame(t, 'ACT II // SINGULARITY ARCHIVE', '#22d3ee');
+  }
+
+  // --- ACT III (13.0s - 23.5s): WHERE WE STAND (LIVE RECEIPTS) ---
+  function renderAct3(t) {
+    const local = t - 13.0;
+    drawBackground(t, 0.22, 0);
+    // Subtle orbiting Halo watermark in right background
+    drawHaloRing(t, 1.0, W * 0.82, H * 0.52, 0.95, 0.24);
+
+    const fadeOut = 1 - easeInOutCubic(invLerp(9.9, 10.5, local));
+    ctx.save();
+    ctx.globalAlpha = fadeOut;
+
+    // Header
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 17px ${MONO}`;
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillText('LIVE BENCHMARK RECEIPTS // UNMODIFIED PUBLIC DATA · 100% SHA-256 VERIFIED', 96, 114);
+
+    ctx.font = `800 50px ${SANS}`;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText('WHERE WE STAND TODAY.', 96, 166);
+
+    // 5 animated compression rows
+    const startY = 236;
+    const rowH = 148;
+    const barX = 96;
+    const barW = 1190;
+
+    for (let i = 0; i < RECEIPTS.length; i++) {
+      const rec = RECEIPTS[i];
+      const enterAt = 0.25 + i * 1.15;
+      const enter = easeOutCubic(invLerp(enterAt, enterAt + 0.45, local));
+      if (enter <= 0.001) continue;
+
+      const collapse = easeInOutCubic(invLerp(enterAt + 0.45, enterAt + 1.55, local));
+      const locked = collapse >= 0.99;
+
+      const ry = startY + i * rowH + (1 - enter) * 24;
+      ctx.save();
+      ctx.globalAlpha = enter * fadeOut;
+
+      // Row panel
+      ctx.fillStyle = 'rgba(10, 14, 22, 0.82)';
+      ctx.fillRect(barX - 18, ry - 12, W - 156, rowH - 22);
+      ctx.strokeStyle = locked ? 'rgba(34, 211, 238, 0.32)' : 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX - 18, ry - 12, W - 156, rowH - 22);
+
+      // Left accent bar
+      ctx.fillStyle = rec.color;
+      ctx.fillRect(barX - 18, ry - 12, 4, rowH - 22);
+
+      // Category & title
+      ctx.textAlign = 'left';
+      ctx.font = `600 14px ${MONO}`;
+      ctx.fillStyle = rec.color;
+      ctx.fillText(rec.cat, barX + 4, ry + 12);
+
+      ctx.font = `700 23px ${SANS}`;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(rec.name, barX + 4, ry + 41);
+
+      // Bar track (raw = 100%)
+      const by = ry + 64;
+      const bh = 24;
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.fillRect(barX + 4, by, barW, bh);
+
+      // Competitor ghost marker (zstd / gzip)
+      const gx = barX + 4 + barW * rec.ghostFrac;
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(gx, by - 4);
+      ctx.lineTo(gx, by + bh + 4);
+      ctx.stroke();
+
+      // Animated HALO bar shrinking from 1.0 -> finalFrac
+      const curFrac = lerp(1.0, rec.finalFrac, collapse);
+      const fillW = Math.max(8, barW * curFrac);
+      const bg = ctx.createLinearGradient(barX + 4, 0, barX + 4 + fillW, 0);
+      bg.addColorStop(0, rec.color);
+      bg.addColorStop(1, '#f8fafc');
+      ctx.fillStyle = bg;
+      ctx.fillRect(barX + 4, by, fillW, bh);
+
+      // Subline & ghost reference
+      ctx.font = `500 14px ${MONO}`;
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(rec.sub, barX + 4, ry + 104);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(248, 113, 113, 0.85)';
+      ctx.fillText(`REF: ${rec.ghostLabel}`, barX + 4 + barW, ry + 104);
+
+      // Right-hand live rolling byte readout + badge
+      const rx = W - 96;
+      const curNum = lerp(rec.rawVal, rec.compVal, collapse);
+      const numStr = curNum >= 100 ? curNum.toFixed(1) : curNum.toFixed(2);
+      ctx.textAlign = 'right';
+      ctx.font = `800 36px ${MONO}`;
+      ctx.fillStyle = locked ? '#f8fafc' : '#cbd5e1';
+      ctx.fillText(`${numStr} ${rec.compUnit}`, rx, ry + 42);
+
+      ctx.font = `700 17px ${MONO}`;
+      ctx.fillStyle = locked ? rec.color : '#64748b';
+      ctx.fillText(locked ? `${rec.badge}  [SHA-256 OK]` : `RAW ${rec.rawVal.toFixed(2)} ${rec.rawUnit}`, rx, ry + 84);
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+    drawDust(t, 0.45, '#f59e0b');
+    drawCinemaFrame(t, 'ACT III // VERIFIED RECEIPTS', '#f59e0b');
+  }
+
+  // --- ACT IV (23.5s - 29.0s): LIVING MEMORY (NEVER UNPACK AGAIN) ---
+  function renderAct4(t) {
+    const local = t - 23.5;
+    drawBackground(t, 0.1, 0);
+    const fadeOut = 1 - easeInOutCubic(invLerp(4.95, 5.5, local));
+
+    ctx.save();
+    ctx.globalAlpha = fadeOut;
+
+    // Header
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 17px ${MONO}`;
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillText('ZERO-EXTRACTION ENGINE // TABIX-FREE · BAI-FREE · MCP NATIVE', 96, 116);
+    ctx.font = `800 54px ${SANS}`;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText('DON\u2019T DECOMPRESS STORAGE. QUERY IT.', 96, 174);
+
+    // Left: 126-segment Halo Vault Block Visualizer (only 1 glowing segment probed!)
+    const vx = 470, vy = 585, vrOuter = 270, vrInner = 195;
+    const totalSegs = 126;
+    const targetSeg = 22;
+    const probeProg = easeOutCubic(invLerp(0.7, 1.5, local));
+
+    ctx.save();
+    for (let s = 0; s < totalSegs; s++) {
+      const a0 = (s / totalSegs) * Math.PI * 2 - Math.PI * 0.5;
+      const a1 = ((s + 0.72) / totalSegs) * Math.PI * 2 - Math.PI * 0.5;
+      const isHit = (s === targetSeg) && probeProg > 0.45;
+      ctx.beginPath();
+      ctx.arc(vx, vy, isHit ? vrOuter + 18 : vrOuter, a0, a1);
+      ctx.arc(vx, vy, isHit ? vrInner - 8 : vrInner, a1, a0, true);
+      ctx.closePath();
+      ctx.fillStyle = isHit
+        ? '#22d3ee'
+        : 'rgba(51, 65, 85, 0.42)';
+      ctx.fill();
+      if (isHit) {
+        ctx.shadowColor = '#22d3ee';
+        ctx.shadowBlur = 28;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+
+    // Center readout inside vault ring
+    ctx.textAlign = 'center';
+    ctx.font = `800 62px ${MONO}`;
+    ctx.fillStyle = probeProg > 0.45 ? '#22d3ee' : '#64748b';
+    ctx.fillText(probeProg > 0.45 ? '1 / 126' : '0 / 126', vx, vy - 18);
+    ctx.font = `600 18px ${MONO}`;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText('BLOCKS DECODED', vx, vy + 32);
+    ctx.font = `600 20px ${MONO}`;
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillText(probeProg > 0.45 ? '99.2% SKIPPED · 29 ms' : 'SCANNING INDEX · 0 B', vx, vy + 68);
+    ctx.restore();
+
+    // Right: Brutalist Live Terminal + MCP Mount
+    const tx = 860, ty = 268, tw = 964, th = 640;
+    ctx.fillStyle = 'rgba(7, 10, 16, 0.92)';
+    ctx.fillRect(tx, ty, tw, th);
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.34)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(tx, ty, tw, th);
+
+    // Terminal titlebar
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.fillRect(tx, ty, tw, 44);
+    ctx.font = `600 14px ${MONO}`;
+    ctx.fillStyle = '#94a3b8';
+    ctx.textAlign = 'left';
+    ctx.fillText('HALO LIVE CONSOLE // READ-ONLY · ZERO EXTRACTION', tx + 22, ty + 22);
+
+    const lines = [
+      { at: 0.10, col: '#22d3ee', txt: '$ halo bio-query gencode.halo --region chr22:20M-20.1M --feature gene' },
+      { at: 0.70, col: '#f59e0b', txt: '  index: 29.6 us (0 B decoded) -> 1/126 blocks (99.2% skipped)' },
+      { at: 1.00, col: '#e2e8f0', txt: '  chr22  HAVANA  gene  20004309  20028492  +  gene_name "ARVCF"' },
+      { at: 1.25, col: '#94a3b8', txt: '  # matched=10  query_time=29.0 ms  no .tbi  no unpack' },
+      { at: 1.75, col: '#22d3ee', txt: '$ halo bio-query hg00105.bam.halo --region chr20:1000000-1005000' },
+      { at: 2.25, col: '#f59e0b', txt: '  BAM->SAM live stream: 1/51 blocks (98.0% skipped, no .bai, no samtools)' },
+      { at: 2.55, col: '#e2e8f0', txt: '  SRR711354.7930696  83  chr20  999969  60  101M  CATGAGTAACT...' },
+      { at: 2.95, col: '#22d3ee', txt: '$ halo mcp vault.halo' },
+      { at: 3.30, col: '#34d399', txt: '  MCP STDIO ONLINE -> CLAUDE CODE · CURSOR · CODEX' },
+      { at: 3.55, col: '#cbd5e1', txt: '  tools: search · substring_search (Move-r 0B) · bio_query · verify' },
+    ];
+
+    let ly = ty + 84;
+    for (const ln of lines) {
+      const a = easeOutCubic(invLerp(ln.at, ln.at + 0.20, local));
+      if (a <= 0.01) continue;
+      ctx.save();
+      ctx.globalAlpha = a * fadeOut;
+      ctx.font = ln.txt.startsWith('$') ? `700 18px ${MONO}` : `500 16.5px ${MONO}`;
+      ctx.fillStyle = ln.col;
+      const chars = Math.floor(ln.txt.length * clamp((local - ln.at) / 0.24, 0, 1));
+      ctx.fillText(ln.txt.slice(0, chars), tx + 26, ly);
+      ctx.restore();
+      ly += ln.txt.startsWith('$') ? 54 : 44;
+    }
+
+    ctx.restore();
+    drawDust(t, 0.55, '#22d3ee');
+    drawCinemaFrame(t, 'ACT IV // LIVING MEMORY', '#22d3ee');
+  }
+
+  // --- ACT V (29.0s - 34.0s): CROSS-HARDWARE DETERMINISM + END MONOLITH ---
+  function renderAct5(t) {
+    const local = t - 29.0;
+    drawBackground(t, 0.3, 0);
+    drawHaloRing(t, 1.0, W * 0.5, H * 0.45, 0.92, 0.65);
+
+    const beamIn = easeOutCubic(invLerp(0.1, 1.15, local));
+    const impact = easeOutExpo(invLerp(1.05, 1.65, local));
+    const endCard = easeOutCubic(invLerp(1.65, 2.45, local));
+
+    // Converging hardware beams (x86_64 GCC <-> Apple M4 arm64 Clang)
+    if (local < 2.6) {
+      const ba = 1 - easeInOutCubic(invLerp(1.9, 2.6, local));
+      ctx.save();
+      ctx.globalAlpha = ba;
+      // Left beam
+      const lx = lerp(120, W * 0.5 - 30, beamIn);
+      const lg = ctx.createLinearGradient(120, 0, lx, 0);
+      lg.addColorStop(0, 'rgba(245, 158, 11, 0.05)');
+      lg.addColorStop(1, '#f59e0b');
+      ctx.strokeStyle = lg;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(120, H * 0.45);
+      ctx.lineTo(lx, H * 0.45);
+      ctx.stroke();
+
+      // Right beam
+      const rx = lerp(W - 120, W * 0.5 + 30, beamIn);
+      const rg = ctx.createLinearGradient(W - 120, 0, rx, 0);
+      rg.addColorStop(0, 'rgba(34, 211, 238, 0.05)');
+      rg.addColorStop(1, '#22d3ee');
+      ctx.strokeStyle = rg;
+      ctx.beginPath();
+      ctx.moveTo(W - 120, H * 0.45);
+      ctx.lineTo(rx, H * 0.45);
+      ctx.stroke();
+
+      ctx.font = `700 22px ${MONO}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillText('LINUX x86_64 · GCC', 120, H * 0.45 - 34);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillText('APPLE M4 · arm64 CLANG', W - 120, H * 0.45 - 34);
+
+      if (impact > 0.1) {
+        ctx.textAlign = 'center';
+        ctx.font = `700 20px ${MONO}`;
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText('SHA-256: a746bce81aef85c229d9e9aa28b33d92372ce5c1f9381a234a48ee10d04be79c', W * 0.5, H * 0.45 + 64);
+        ctx.fillStyle = '#34d399';
+        ctx.fillText('14 / 14 WORKLOADS BYTE-FOR-BYTE IDENTICAL', W * 0.5, H * 0.45 + 100);
+      }
+      ctx.restore();
+    }
+
+    // Final Monolith End Card
+    if (endCard > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = endCard;
+
+      const scrim = ctx.createRadialGradient(W * 0.5, H * 0.48, 30, W * 0.5, H * 0.48, 520);
+      scrim.addColorStop(0, 'rgba(3, 5, 10, 0.90)');
+      scrim.addColorStop(1, 'rgba(3, 5, 10, 0)');
+      ctx.fillStyle = scrim;
+      ctx.beginPath();
+      ctx.arc(W * 0.5, H * 0.48, 520, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.font = `800 144px ${SANS}`;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText('H A L O', W * 0.5, H * 0.41);
+
+      ctx.font = `600 28px ${MONO}`;
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillText('MEMORY WITHOUT CONSTRAINT.', W * 0.5, H * 0.53);
+
+      ctx.font = `500 20px ${MONO}`;
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('1 C++20 BINARY  ·  0 DEPENDENCIES  ·  0 FLOATS  ·  MIT LICENSE', W * 0.5, H * 0.605);
+
+      // URL pill
+      const pw = 560, ph = 54;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.fillRect(W * 0.5 - pw * 0.5, H * 0.685 - ph * 0.5, pw, ph);
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(W * 0.5 - pw * 0.5, H * 0.685 - ph * 0.5, pw, ph);
+      ctx.font = `700 24px ${MONO}`;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText('github.com/thebasedcapital/halo', W * 0.5, H * 0.685);
+
+      ctx.restore();
+    }
+
+    drawDust(t, 0.7, '#22d3ee');
+    drawCinemaFrame(t, 'ACT V // DETERMINISTIC MONOLITH', '#34d399');
+  }
+
+  // --- Master deterministic frame renderer ---
+  function renderFrame(rawTime) {
+    const t = clamp(rawTime, 0, DURATION);
+    if (t < 7.5) renderAct1(t);
+    else if (t < 13.0) renderAct2(t);
+    else if (t < 23.5) renderAct3(t);
+    else if (t < 29.0) renderAct4(t);
+    else renderAct5(t);
+  }
+  window.renderFrame = renderFrame;
+  window.HALO_DURATION = DURATION;
+
+  // --- Optional Live Web Audio Procedural Dystopian Synth (Browser Playback) ---
+  let audioCtx = null;
+  let audioOn = false;
+  let droneNodes = [];
+
+  function stopAudio() {
+    for (const n of droneNodes) {
+      try { n.stop && n.stop(); } catch (_) {}
+      try { n.disconnect && n.disconnect(); } catch (_) {}
+    }
+    droneNodes = [];
+    if (audioCtx) {
+      try { audioCtx.close(); } catch (_) {}
+      audioCtx = null;
+    }
+    audioOn = false;
+    document.getElementById('btn-audio').textContent = 'AUDIO: OFF';
+  }
+
+  function startAudio() {
+    if (CAPTURE_MODE) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = new AC();
+    const master = audioCtx.createGain();
+    master.gain.value = 0.22;
+    master.connect(audioCtx.destination);
+
+    // Blade-Runner style detuned sawtooth low-pass sub drone (D1 = 36.71 Hz + A1 = 55 Hz)
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 180;
+    filter.Q.value = 4.5;
+    filter.connect(master);
+
+    const freqs = [36.71, 36.92, 55.0, 73.42];
+    for (const f of freqs) {
+      const osc = audioCtx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = f;
+      const g = audioCtx.createGain();
+      g.gain.value = f < 40 ? 0.34 : 0.16;
+      osc.connect(g);
+      g.connect(filter);
+      osc.start();
+      droneNodes.push(osc, g);
+    }
+    // Slow breathing LFO on filter cutoff
+    const lfo = audioCtx.createOscillator();
+    lfo.frequency.value = 0.18;
+    const lfoG = audioCtx.createGain();
+    lfoG.gain.value = 95;
+    lfo.connect(lfoG);
+    lfoG.connect(filter.frequency);
+    lfo.start();
+    droneNodes.push(lfo, lfoG, filter, master);
+
+    audioOn = true;
+    document.getElementById('btn-audio').textContent = 'AUDIO: ON';
+  }
+
+  // --- Interactive Playback Loop ---
+  if (CAPTURE_MODE) {
+    renderFrame(0);
+    return;
+  }
+
+  let playing = true;
+  let curT = 0;
+  let lastNow = performance.now();
+  const btnPlay = document.getElementById('btn-play');
+  const btnRestart = document.getElementById('btn-restart');
+  const btnAudio = document.getElementById('btn-audio');
+  const scrub = document.getElementById('scrub');
+  const timeLabel = document.getElementById('time-label');
+
+  btnPlay.onclick = () => {
+    playing = !playing;
+    btnPlay.textContent = playing ? 'PAUSE' : 'PLAY';
+    lastNow = performance.now();
+  };
+  btnRestart.onclick = () => {
+    curT = 0;
+    playing = true;
+    btnPlay.textContent = 'PAUSE';
+    lastNow = performance.now();
+  };
+  btnAudio.onclick = () => {
+    if (audioOn) stopAudio();
+    else startAudio();
+  };
+  scrub.oninput = () => {
+    curT = parseFloat(scrub.value);
+    renderFrame(curT);
+    timeLabel.textContent = `${curT.toFixed(2).padStart(5, '0')} / ${DURATION.toFixed(2)}s`;
+  };
+
+  function tick(now) {
+    const dt = Math.min(0.1, (now - lastNow) / 1000);
+    lastNow = now;
+    if (playing) {
+      curT += dt;
+      if (curT >= DURATION) curT = 0;
+      scrub.value = curT.toFixed(2);
+    }
+    renderFrame(curT);
+    timeLabel.textContent = `${curT.toFixed(2).padStart(5, '0')} / ${DURATION.toFixed(2)}s`;
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
