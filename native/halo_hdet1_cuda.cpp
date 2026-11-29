@@ -2995,6 +2995,7 @@ struct CachedCanonMask {
     std::uint32_t vocab_size = 0;
     std::uint32_t static_banned_count = 0;
     std::uint32_t multi_space_banned_count = 0;
+    std::uint64_t fingerprint = 0;
     CUdeviceptr d_static_ban = 0;
     CUdeviceptr d_multi_space_ban = 0;
     CUdeviceptr d_u_multi_space_end = 0;
@@ -3298,6 +3299,12 @@ struct CudaRuntime {
             if (it->second.rows == rows && it->second.cols == cols && it->second.fingerprint == fp) {
                 return &it->second;
             }
+            const std::size_t old_blocks = it->second.cols / 32u;
+            const std::size_t old_words_per_blk = it->second.is_q4 ? 4u : 8u;
+            const std::size_t old_bytes =
+                old_blocks * old_words_per_blk * it->second.rows * sizeof(std::uint32_t) +
+                old_blocks * it->second.rows * sizeof(std::int32_t);
+            cached_weight_bytes = (cached_weight_bytes >= old_bytes) ? (cached_weight_bytes - old_bytes) : 0u;
             if (it->second.d_qs != 0) cuMemFree_v2(it->second.d_qs);
             if (it->second.d_sc != 0) cuMemFree_v2(it->second.d_sc);
             weights_cache.erase(it);
@@ -3419,14 +3426,38 @@ struct CudaRuntime {
             cm.rsp_begin == nullptr || cm.lc_begin == nullptr) {
             return nullptr;
         }
+        auto canon_fp = [&]() -> std::uint64_t {
+            std::uint64_t h = mix64(cm.vocab_size, cm.static_banned_count);
+            h = mix64(h, cm.multi_space_banned_count);
+            h = mix64(h, cm.rsp_nodes_count);
+            h = mix64(h, cm.lc_entries_count);
+            const std::size_t step = cm.vocab_size <= 64u ? 1u : (cm.vocab_size / 32u);
+            for (std::size_t i = 0; i < cm.vocab_size; i += step) {
+                h = mix64(h, (static_cast<std::uint64_t>(cm.static_ban[i]) << 8) | cm.u_accept_v_mask[i]);
+            }
+            return h;
+        };
+        const std::uint64_t fp = canon_fp();
         auto it = canon_cache.find(cm.cache_key);
-        if (it != canon_cache.end() && it->second.vocab_size == cm.vocab_size) {
-            return &it->second;
+        if (it != canon_cache.end()) {
+            if (it->second.vocab_size == cm.vocab_size && it->second.fingerprint == fp) {
+                return &it->second;
+            }
+            if (it->second.d_static_ban) cuMemFree_v2(it->second.d_static_ban);
+            if (it->second.d_multi_space_ban) cuMemFree_v2(it->second.d_multi_space_ban);
+            if (it->second.d_u_multi_space_end) cuMemFree_v2(it->second.d_u_multi_space_end);
+            if (it->second.d_u_accept_v_mask) cuMemFree_v2(it->second.d_u_accept_v_mask);
+            if (it->second.d_rsp_begin) cuMemFree_v2(it->second.d_rsp_begin);
+            if (it->second.d_rsp_nodes) cuMemFree_v2(it->second.d_rsp_nodes);
+            if (it->second.d_lc_begin) cuMemFree_v2(it->second.d_lc_begin);
+            if (it->second.d_lc_entries) cuMemFree_v2(it->second.d_lc_entries);
+            canon_cache.erase(it);
         }
         CachedCanonMask c{};
         c.vocab_size = cm.vocab_size;
         c.static_banned_count = cm.static_banned_count;
         c.multi_space_banned_count = cm.multi_space_banned_count;
+        c.fingerprint = fp;
         const auto upload_buf = [&](CUdeviceptr& dst, const void* src, std::size_t bytes) -> bool {
             const std::size_t alloc_b = bytes == 0u ? 8u : bytes;
             if (cuMemAlloc_v2(&dst, alloc_b) != kCudaSuccess) return false;
@@ -3754,6 +3785,16 @@ bool cuda_matvec_batch_q8_0_q16_15_wide(const Q8_0_Block* weights,
     for (std::size_t t = 0; t < batch; ++t) {
         std::memcpy(rt.h_x + t * cols, xs[t], cols * sizeof(std::int32_t));
     }
+    struct StreamSyncGuard {
+        CudaRuntime* r;
+        bool synced = false;
+        ~StreamSyncGuard() {
+            if (!synced && r != nullptr && r->stream != nullptr && r->cuStreamSynchronize != nullptr) {
+                (void)r->cuStreamSynchronize(r->stream);
+            }
+        }
+    };
+    StreamSyncGuard sync_guard{&rt, false};
     if (rt.cuMemcpyHtoDAsync_v2(rt.d_x, rt.h_x, x_elems * sizeof(std::int32_t), rt.stream) != kCudaSuccess) {
         return false;
     }
@@ -3761,6 +3802,7 @@ bool cuda_matvec_batch_q8_0_q16_15_wide(const Q8_0_Block* weights,
     if (rt.cuMemcpyDtoHAsync_v2(rt.h_y, rt.d_y, y_elems * sizeof(std::int32_t), rt.stream) != kCudaSuccess) {
         return false;
     }
+    sync_guard.synced = true;
     if (rt.cuStreamSynchronize(rt.stream) != kCudaSuccess) return false;
 
     for (std::size_t t = 0; t < batch; ++t) {
@@ -3936,6 +3978,17 @@ bool cuda_forward_resident(void* kv_cache_ptr,
     const bool want_tap = (tap_out != nullptr && desc.tap_layer >= 0 &&
                            static_cast<std::size_t>(desc.tap_layer) < desc.num_layers);
     if (want_tap && !rt.ensure_host_pinned_locked(rt.h_tap, rt.h_tap_cap, hidden_elems)) return false;
+
+    struct StreamSyncGuard {
+        CudaRuntime* r;
+        bool synced = false;
+        ~StreamSyncGuard() {
+            if (!synced && r != nullptr && r->stream != nullptr && r->cuStreamSynchronize != nullptr) {
+                (void)r->cuStreamSynchronize(r->stream);
+            }
+        }
+    };
+    StreamSyncGuard sync_guard{&rt, false};
 
     const std::size_t rope_elems = desc.rope_ctx * (desc.head_dim / 2u);
     const CUdeviceptr d_rope_cos = rt.get_or_upload_i16_locked(desc.rope_cos, rope_elems);
@@ -4150,8 +4203,11 @@ bool cuda_forward_resident(void* kv_cache_ptr,
                 return false;
             }
         }
-        if (rt.cuMemcpyDtoHAsync_v2(rt.h_v4_out, rt.d_v4_out, total_slots * 3u * sizeof(std::uint32_t), rt.stream) != kCudaSuccess ||
-            rt.cuStreamSynchronize(rt.stream) != kCudaSuccess) {
+        if (rt.cuMemcpyDtoHAsync_v2(rt.h_v4_out, rt.d_v4_out, total_slots * 3u * sizeof(std::uint32_t), rt.stream) != kCudaSuccess) {
+            return false;
+        }
+        sync_guard.synced = true;
+        if (rt.cuStreamSynchronize(rt.stream) != kCudaSuccess) {
             return false;
         }
         for (std::size_t s = 0; s < total_slots; ++s) {
@@ -4163,8 +4219,11 @@ bool cuda_forward_resident(void* kv_cache_ptr,
     }
 
     if (rt.cuMemcpyDtoHAsync_v2(rt.h_lin, rt.d_logits_in, hidden_elems * sizeof(std::int32_t), rt.stream) != kCudaSuccess ||
-        rt.cuMemcpyDtoHAsync_v2(rt.h_y, rt.d_y, logits_elems * sizeof(std::int32_t), rt.stream) != kCudaSuccess ||
-        rt.cuStreamSynchronize(rt.stream) != kCudaSuccess) {
+        rt.cuMemcpyDtoHAsync_v2(rt.h_y, rt.d_y, logits_elems * sizeof(std::int32_t), rt.stream) != kCudaSuccess) {
+        return false;
+    }
+    sync_guard.synced = true;
+    if (rt.cuStreamSynchronize(rt.stream) != kCudaSuccess) {
         return false;
     }
 

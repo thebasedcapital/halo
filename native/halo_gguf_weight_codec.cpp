@@ -302,16 +302,27 @@ GgufInfo parse_gguf(std::span<const std::uint8_t> data) {
         Tensor tensor;
         tensor.name = read_gguf_string(data, pos);
         const auto n_dims = read_u32(data, pos);
+        if (n_dims > 16u) throw std::runtime_error("GGUF tensor n_dims exceeds bounds");
         std::uint64_t elements = 1;
         for (std::uint32_t dim = 0; dim < n_dims; ++dim) {
-            elements *= static_cast<std::uint64_t>(read_i64(data, pos));
+            const std::int64_t raw_dim = read_i64(data, pos);
+            if (raw_dim < 0) throw std::runtime_error("GGUF tensor dimension is negative");
+            const std::uint64_t d = static_cast<std::uint64_t>(raw_dim);
+            if (d > 0u && elements > std::numeric_limits<std::uint64_t>::max() / d) {
+                throw std::runtime_error("GGUF tensor element count overflow");
+            }
+            elements *= d;
         }
         tensor.type_id = read_i32(data, pos);
         tensor.rel_offset = read_u64(data, pos);
         const auto type = kGgmlTypes.find(tensor.type_id);
         if (type == kGgmlTypes.end()) throw std::runtime_error("unsupported GGML tensor type");
         if (elements % type->second.block_size != 0) throw std::runtime_error("tensor is not block-aligned");
-        tensor.nbytes = elements / type->second.block_size * type->second.type_size;
+        const std::uint64_t blocks = elements / type->second.block_size;
+        if (blocks > std::numeric_limits<std::uint64_t>::max() / type->second.type_size) {
+            throw std::runtime_error("GGUF tensor byte size overflow");
+        }
+        tensor.nbytes = blocks * type->second.type_size;
         tensor.padded_nbytes = align_to(tensor.nbytes, info.alignment);
         info.tensors.push_back(std::move(tensor));
     }
@@ -683,7 +694,7 @@ std::vector<std::uint8_t> rans_o0_decode(std::span<const std::uint8_t> coded, st
                           (static_cast<std::uint32_t>(coded[pos + 2u]) << 16u) |
                           (static_cast<std::uint32_t>(coded[pos + 3u]) << 24u);
     pos += 4u;
-    if (state < kRansLowerBound) throw std::runtime_error("invalid rANS-o0 initial state");
+    if (state < kRansLowerBound || state >= (kRansLowerBound << 8u)) throw std::runtime_error("invalid rANS-o0 initial state");
 
     std::vector<std::uint8_t> out(raw_size);
     const std::uint32_t mask = kRansScale - 1u;
@@ -1026,7 +1037,12 @@ std::vector<std::uint8_t> decode_frame_hgw2(const std::vector<std::uint8_t>& fra
     const auto data_offset = read_u64(frame, pos);
     const auto tensor_count = read_u32(frame, pos);
     const auto stream_count = read_u32(frame, pos);
+    if (tensor_count > kMaxTensors || stream_count > kMaxStreams) {
+        throw std::runtime_error("HGW2 table bounds exceeded");
+    }
+    if (data_offset > raw_size) throw std::runtime_error("HGW2 data_offset exceeds raw_size");
     std::vector<StreamRef> stream_refs;
+    stream_refs.reserve(stream_count);
     for (std::uint32_t i = 0; i < stream_count; ++i) {
         StreamRef ref;
         ref.name = read_string16(frame, pos);
@@ -1034,6 +1050,7 @@ std::vector<std::uint8_t> decode_frame_hgw2(const std::vector<std::uint8_t>& fra
         stream_refs.push_back(std::move(ref));
     }
     std::vector<TensorRef> tensors;
+    tensors.reserve(tensor_count);
     for (std::uint32_t i = 0; i < tensor_count; ++i) {
         TensorRef tensor;
         tensor.name = read_string16(frame, pos);
@@ -1041,6 +1058,8 @@ std::vector<std::uint8_t> decode_frame_hgw2(const std::vector<std::uint8_t>& fra
         tensor.nbytes = read_u64(frame, pos);
         tensor.pad_len = read_u64(frame, pos);
         const auto component_count = read_u32(frame, pos);
+        if (component_count > 128u) throw std::runtime_error("HGW2 component count exceeds bounds");
+        tensor.components.reserve(component_count);
         for (std::uint32_t j = 0; j < component_count; ++j) {
             ComponentRef component;
             component.name = read_string16(frame, pos);
@@ -1591,9 +1610,13 @@ std::vector<std::uint8_t> decode_gguf_core(
 
     std::vector<StreamMeta> stream_metas;
     stream_metas.reserve(stream_count);
+    std::map<std::string, bool> seen_streams;
     for (std::uint32_t i = 0; i < stream_count; ++i) {
         StreamMeta s;
         s.name = read_string16(meta, mpos);
+        if (!seen_streams.emplace(s.name, true).second) {
+            throw std::runtime_error("duplicate GGUF stream name: " + s.name);
+        }
         s.raw_size = read_u64(meta, mpos);
         s.codec = read_u8(meta, mpos);
         s.coded_size = read_u64(meta, mpos);
@@ -1695,11 +1718,19 @@ std::vector<std::uint8_t> decode_gguf_core(
                 std::size_t c0 = 0, c1 = 0;
                 for (std::size_t i = 0; i < elems; ++i) {
                     const std::uint8_t h = hi[i];
-                    const std::uint8_t l = (h == 0u) ? lo0[c0++] : lo1[c1++];
+                    std::uint8_t l = 0;
+                    if (h == 0u) {
+                        if (c0 >= lo0.size()) throw std::runtime_error("HGD2 ordered16 lo0 overread");
+                        l = lo0[c0++];
+                    } else {
+                        if (c1 >= lo1.size()) throw std::runtime_error("HGD2 ordered16 lo1 overread");
+                        l = lo1[c1++];
+                    }
                     const std::uint16_t zz = static_cast<std::uint16_t>((static_cast<std::uint16_t>(h) << 8u) | l);
                     const std::uint16_t to = static_cast<std::uint16_t>(fp16_to_ordered(read_le16(d_ptr + i * 2u)) + zigzag16_dec(zz));
                     write_le16(dst + i * 2u, ordered_to_fp16(to));
                 }
+                if (c0 != lo0.size() || c1 != lo1.size()) throw std::runtime_error("HGD2 ordered16 trailing bytes");
             } else if (t.delta_mode == kGgufDeltaOrdered32) {
                 std::span<const std::uint8_t> b3, b2z, b2nz, b1z, b1nz, b0z, b0nz;
                 for (const auto& c : t.components) {
@@ -1718,22 +1749,27 @@ std::vector<std::uint8_t> decode_gguf_core(
                 out.resize(off + static_cast<std::size_t>(t.nbytes));
                 std::uint8_t* dst = out.data() + off;
                 std::size_t c2z = 0, c2nz = 0, c1z = 0, c1nz = 0, c0z = 0, c0nz = 0;
+                auto take_b = [](std::span<const std::uint8_t> sp, std::size_t& cur, const char* msg) -> std::uint8_t {
+                    if (cur >= sp.size()) throw std::runtime_error(msg);
+                    return sp[cur++];
+                };
                 for (std::size_t i = 0; i < elems; ++i) {
                     const std::uint8_t x3 = b3[i];
                     std::uint8_t x2 = 0, x1 = 0, x0 = 0;
                     if (x3 == 0u) {
-                        x2 = b2z[c2z++];
+                        x2 = take_b(b2z, c2z, "HGD2 ordered32 b2z overread");
                         if (x2 == 0u) {
-                            x1 = b1z[c1z++];
-                            x0 = (x1 == 0u) ? b0z[c0z++] : b0nz[c0nz++];
+                            x1 = take_b(b1z, c1z, "HGD2 ordered32 b1z overread");
+                            x0 = (x1 == 0u) ? take_b(b0z, c0z, "HGD2 ordered32 b0z overread")
+                                            : take_b(b0nz, c0nz, "HGD2 ordered32 b0nz overread");
                         } else {
-                            x1 = b1nz[c1nz++];
-                            x0 = b0nz[c0nz++];
+                            x1 = take_b(b1nz, c1nz, "HGD2 ordered32 b1nz overread");
+                            x0 = take_b(b0nz, c0nz, "HGD2 ordered32 b0nz overread");
                         }
                     } else {
-                        x2 = b2nz[c2nz++];
-                        x1 = b1nz[c1nz++];
-                        x0 = b0nz[c0nz++];
+                        x2 = take_b(b2nz, c2nz, "HGD2 ordered32 b2nz overread");
+                        x1 = take_b(b1nz, c1nz, "HGD2 ordered32 b1nz overread");
+                        x0 = take_b(b0nz, c0nz, "HGD2 ordered32 b0nz overread");
                     }
                     const std::uint32_t zz = (static_cast<std::uint32_t>(x3) << 24u) |
                                              (static_cast<std::uint32_t>(x2) << 16u) |
@@ -1741,6 +1777,10 @@ std::vector<std::uint8_t> decode_gguf_core(
                                              static_cast<std::uint32_t>(x0);
                     const std::uint32_t to = fp32_to_ordered(read_le32(d_ptr + i * 4u)) + zigzag32_dec(zz);
                     write_le32(dst + i * 4u, ordered_to_fp32(to));
+                }
+                if (c2z != b2z.size() || c2nz != b2nz.size() || c1z != b1z.size() ||
+                    c1nz != b1nz.size() || c0z != b0z.size() || c0nz != b0nz.size()) {
+                    throw std::runtime_error("HGD2 ordered32 trailing bytes");
                 }
             } else if (t.delta_mode == kGgufDeltaQuantSub) {
                 const auto& type = kGgmlTypes.at(t.type_id);
@@ -1759,18 +1799,28 @@ std::vector<std::uint8_t> decode_gguf_core(
                         const auto lo1_it = comps.find(spec.name + ".lo1");
                         const auto lo0 = (lo0_it != comps.end()) ? lo0_it->second : std::span<const std::uint8_t>{};
                         const auto lo1 = (lo1_it != comps.end()) ? lo1_it->second : std::span<const std::uint8_t>{};
+                        const std::size_t expected_hi = blocks * (spec.size / 2u);
+                        if (hi.size() != expected_hi) throw std::runtime_error("HGD2 quant fp16 hi size mismatch");
                         std::size_t hi_i = 0, c0 = 0, c1 = 0;
                         for (std::size_t b = 0; b < blocks; ++b) {
                             const std::uint8_t* db = d_ptr + b * type.type_size + spec.offset;
                             std::uint8_t* tb = dst + b * type.type_size + spec.offset;
                             for (std::size_t k = 0; k < spec.size; k += 2u) {
                                 const std::uint8_t h = hi[hi_i++];
-                                const std::uint8_t l = (h == 0u) ? lo0[c0++] : lo1[c1++];
+                                std::uint8_t l = 0;
+                                if (h == 0u) {
+                                    if (c0 >= lo0.size()) throw std::runtime_error("HGD2 quant fp16 lo0 overread");
+                                    l = lo0[c0++];
+                                } else {
+                                    if (c1 >= lo1.size()) throw std::runtime_error("HGD2 quant fp16 lo1 overread");
+                                    l = lo1[c1++];
+                                }
                                 const std::uint16_t zz = static_cast<std::uint16_t>((static_cast<std::uint16_t>(h) << 8u) | l);
                                 const std::uint16_t to = static_cast<std::uint16_t>(fp16_to_ordered(read_le16(db + k)) + zigzag16_dec(zz));
                                 write_le16(tb + k, ordered_to_fp16(to));
                             }
                         }
+                        if (c0 != lo0.size() || c1 != lo1.size()) throw std::runtime_error("HGD2 quant fp16 trailing bytes");
                     } else {
                         const auto delta = comps.at(spec.name);
                         if (delta.size() != blocks * spec.size) throw std::runtime_error("HGD2 quant delta size mismatch");
@@ -1799,6 +1849,9 @@ std::vector<std::uint8_t> decode_gguf_core(
     {
         const auto sfx = take_span("meta/suffix", suffix_len);
         out.insert(out.end(), sfx.begin(), sfx.end());
+    }
+    for (const auto& [name, sp] : decoded_streams.views) {
+        if (cursors[name] != sp.size()) throw std::runtime_error("GGUF unconsumed trailing bytes in stream: " + name);
     }
     if (out.size() != raw_size) throw std::runtime_error("GGUF rebuilt size mismatch");
     return out;

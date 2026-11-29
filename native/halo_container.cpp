@@ -170,6 +170,19 @@ std::optional<std::vector<std::uint8_t>> encode_slim_metadata(const json& metada
     if (metadata.value("trailing_index", json::object()).value("enabled", false)) return std::nullopt;
     if (metadata.value("cross_modal_context", json::object()).value("enabled", false)) return std::nullopt;
     if (metadata.value("integrity", json::object()).value("recovery", json::object()).value("enabled", false)) return std::nullopt;
+    if (metadata.contains("delta")) return std::nullopt;
+    if (metadata.contains("signatures") && metadata["signatures"].is_array() && !metadata["signatures"].empty()) return std::nullopt;
+    if (metadata.value("integrity", json::object()).contains("signatures")) {
+        const auto& sigs = metadata.at("integrity").at("signatures");
+        if (sigs.is_array() && !sigs.empty()) return std::nullopt;
+    }
+    if (metadata.contains("profiles")) {
+        const auto& profs = metadata["profiles"];
+        if (!profs.is_array() || profs.size() != 1u || profs.front() != "archive") return std::nullopt;
+    }
+    for (const auto& dir : manifest.value("directories", json::array())) {
+        if (dir.value("mode", 493ULL) != 493ULL || dir.value("mtime_ns", 0ULL) != 0ULL) return std::nullopt;
+    }
 
     std::vector<std::uint8_t> out;
     out.insert(out.end(), kMetadataSlimMagic.begin(), kMetadataSlimMagic.end());

@@ -1087,9 +1087,13 @@ struct Engine::Impl {
             st.gpu_slot_pos[slot] = static_cast<std::uint32_t>(p);
             intk::dequantize_q8_0_row_q16_15(token_embd.data() + static_cast<std::size_t>(token) * blocks_per_row, blocks_per_row, st.hidden[slot].data());
         }
+        const bool was_gpu_active = st.gpu_kv_active;
         if (try_cuda_resident(st, st.gpu_slot_lanes.data(), st.gpu_slot_pos.data(), total_slots)) {
             st.pos = std::move(lane_next_pos);
             return;
+        }
+        if (was_gpu_active) {
+            throw std::runtime_error("HDET2 mid-stream CUDA resident forward failed (cannot fall back to unpopulated CPU KV cache)");
         }
         st.gpu_kv_active = false;
         const auto run_mv = [&](const std::vector<Q8_0_Block>& w, std::size_t rows, std::size_t cols,
@@ -1184,9 +1188,13 @@ struct Engine::Impl {
             st.gpu_slot_pos[lane] = static_cast<std::uint32_t>(st.pos[lane]);
             intk::dequantize_q8_0_row_q16_15(token_embd.data() + static_cast<std::size_t>(token) * blocks_per_row, blocks_per_row, st.hidden[lane].data());
         }
+        const bool was_gpu_active = st.gpu_kv_active;
         if (try_cuda_resident(st, st.gpu_slot_lanes.data(), st.gpu_slot_pos.data(), active)) {
             for (std::size_t lane = 0; lane < active; ++lane) ++st.pos[lane];
             return;
+        }
+        if (was_gpu_active) {
+            throw std::runtime_error("HDET2 mid-stream CUDA resident batch forward failed (cannot fall back to unpopulated CPU KV cache)");
         }
         st.gpu_kv_active = false;
         const auto run_mv = [&](const std::vector<Q8_0_Block>& w, std::size_t rows, std::size_t cols,
@@ -1247,6 +1255,7 @@ Engine::~Engine() {
 
 void Engine::load(const std::string& gguf_path) {
     if (impl_ == nullptr) impl_ = new Impl();
+    impl_->tap_layer = pending_tap_layer_;
     impl_->load(gguf_path);
     impl_->reset();
 }
@@ -1315,13 +1324,15 @@ const std::int32_t* Engine::hidden_final_q16_15() const {
 }
 
 void Engine::set_tap_layer(int layer) {
-    if (impl_ == nullptr) impl_ = new Impl();
-    impl_->tap_layer = layer < 0 ? -1 : layer;
-    impl_->tap.clear();
+    pending_tap_layer_ = layer < 0 ? -1 : layer;
+    if (impl_ != nullptr) {
+        impl_->tap_layer = pending_tap_layer_;
+        impl_->tap.clear();
+    }
 }
 
 int Engine::tap_layer() const {
-    return impl_ == nullptr ? -1 : impl_->tap_layer;
+    return impl_ == nullptr ? pending_tap_layer_ : impl_->tap_layer;
 }
 
 const std::int32_t* Engine::hidden_tap_q16_15() const {
@@ -1412,7 +1423,8 @@ void Engine::reset_batch(BatchState& state, std::size_t active_batch) const {
     if (impl_ == nullptr) throw std::runtime_error("HDET1 engine is not loaded");
     if (active_batch == 0 || active_batch > state.batch) throw std::runtime_error("HDET2 invalid active_batch");
     std::vector<std::int32_t> bos_tokens(active_batch, impl_->bos);
-    for (std::size_t lane = 0; lane < active_batch; ++lane) state.pos[lane] = 0;
+    // Reset every lane cursor so unused lanes never block GPU residency re-entry or read stale KV.
+    for (std::size_t lane = 0; lane < state.batch; ++lane) state.pos[lane] = 0;
     state.gpu_kv_active = false;
     impl_->run_tokens_batch(state, bos_tokens.data(), active_batch);
 }
@@ -1420,7 +1432,7 @@ void Engine::reset_batch(BatchState& state, std::size_t active_batch) const {
 void Engine::clear_batch(BatchState& state, std::size_t active_batch) const {
     if (impl_ == nullptr) throw std::runtime_error("HDET1 engine is not loaded");
     if (active_batch == 0 || active_batch > state.batch) throw std::runtime_error("HDET2 invalid active_batch");
-    for (std::size_t lane = 0; lane < active_batch; ++lane) state.pos[lane] = 0;
+    for (std::size_t lane = 0; lane < state.batch; ++lane) state.pos[lane] = 0;
     state.gpu_kv_active = false;
 }
 

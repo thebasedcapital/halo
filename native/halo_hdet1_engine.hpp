@@ -109,6 +109,7 @@ public:
 private:
     struct Impl;
     Impl* impl_ = nullptr;
+    int pending_tap_layer_ = -1;
 };
 
 }  // namespace halo::hdet1::standalone

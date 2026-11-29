@@ -3748,7 +3748,7 @@ void plan_file_chunk_groups(
         occupied_hashes.insert(entry.hash);
         for (const auto& part : entry.chunks) {
             owners[part.hash].insert(entry.hash);
-            stored_sizes[part.hash] = std::max(stored_sizes[part.hash], part.stored_payload.size());
+            stored_sizes[part.hash] = std::max(stored_sizes[part.hash], chunk_stored_size(part));
             occupied_hashes.insert(part.hash);
         }
     }
@@ -3946,7 +3946,7 @@ void plan_binary_chunk_groups(
     for (const auto& entry : entries) {
         for (const auto& part : entry.chunks) {
             occupied_hashes.insert(part.hash);
-            stored_sizes[part.hash] = std::max(stored_sizes[part.hash], part.stored_payload.size());
+            stored_sizes[part.hash] = std::max(stored_sizes[part.hash], chunk_stored_size(part));
         }
     }
     for (const auto& group : plan.groups) occupied_hashes.insert(group.hash);
@@ -4658,6 +4658,8 @@ void pack_archive(const fs::path& source, const fs::path& archive, const PackOpt
             for (std::size_t i = 1; i < dupes.size(); ++i) {
                 dupes[i]->codec = src.codec;
                 dupes[i]->stored_payload = src.stored_payload;
+                dupes[i]->spill_path = src.spill_path;
+                dupes[i]->spill_size = src.spill_size;
                 dupes[i]->payload_sha256 = src.payload_sha256;
                 dupes[i]->chunk_encryption = src.chunk_encryption;
             }
@@ -5780,14 +5782,20 @@ void hatch_archive(const fs::path& archive, const fs::path& destination, const s
         std::cerr << report.dump(2) << "\n";
         if (!report.at("same_filesystem").get<bool>()) throw std::runtime_error("output is on another filesystem, so in-place unpack saves nothing; use a normal unpack");
         if (!report.at("fits_in_place").get<bool>()) throw std::runtime_error("not enough free space even for an in-place unpack (see the plan above)");
-        // Nothing is destroyed until every payload is proven intact.
+        // Nothing is destroyed until every payload is proven intact and credentials authenticate.
         const auto plan = make_hatch_plan(metadata);
+        bool password_verified = !encryption_context.enabled;
         for (const auto& chunk : plan.chunks) {
-            if (sha256_hex(read_payload_at(archive, chunk.offset, chunk.stored)) != metadata.at("chunks").at(chunk.hash).value("payload_sha256", "")) {
+            const auto stored = read_payload_at(archive, chunk.offset, chunk.stored);
+            const auto& chunk_meta = metadata.at("chunks").at(chunk.hash);
+            if (sha256_hex(stored) != chunk_meta.value("payload_sha256", "")) {
                 throw std::runtime_error("payload hash mismatch for chunk " + chunk.hash + "; archive left untouched");
             }
+            if (!password_verified && chunk_meta.value("encrypted", false)) {
+                (void)decrypt_stored_payload(encryption_context, chunk_meta, stored);
+                password_verified = true;
+            }
         }
-        (void)encryption_context;
         if (!assume_yes) {
             std::cerr << "halo: this consumes " << archive.string() << " as it unpacks. Continue? [y/N] ";
             std::string answer;
@@ -5853,13 +5861,14 @@ void hatch_archive(const fs::path& archive, const fs::path& destination, const s
             const auto decoded = decode_hatch_chunk(archive, metadata, entry, encryption_context);
             for (const auto& piece : entry.pieces) {
                 if (piece.slice_offset > decoded.size() || piece.size > decoded.size() - piece.slice_offset) throw std::runtime_error("chunk slice out of range for chunk " + entry.hash);
-                auto& fd = open_files[piece.file];
-                if (fd == 0) {
+                auto [it, inserted] = open_files.emplace(piece.file, -1);
+                if (inserted || it->second < 0) {
                     const auto target = target_path(destination, files.at(piece.file).value("path", ""));
-                    fd = ::open(target.c_str(), O_WRONLY);
-                    if (fd < 0) throw std::runtime_error("cannot open output " + target.string());
+                    const int opened = ::open(target.c_str(), O_WRONLY);
+                    if (opened < 0) throw std::runtime_error("cannot open output " + target.string());
+                    it->second = opened;
                 }
-                pwrite_all(fd, decoded.data() + piece.slice_offset, static_cast<std::size_t>(piece.size), piece.file_offset);
+                pwrite_all(it->second, decoded.data() + piece.slice_offset, static_cast<std::size_t>(piece.size), piece.file_offset);
             }
         }
         for (auto& [_file, fd] : open_files) {
@@ -6274,18 +6283,32 @@ void serve_mcp(const fs::path& archive, const std::string& password) {
     metadata["_metadata_offset"] = footer.second;
     const auto encryption_context = encryption_context_from_metadata(metadata, password);
     const auto files = metadata.value("manifest", halo::json::object()).value("files", halo::json::array());
-    // Physical decode units include transitive delta donors, not just file slices.
+    // Physical decode units include transitive delta donors (single or multi-donor DAG, any manifest order).
     std::vector<std::set<std::string>> file_units(files.size());
     std::map<std::string, std::set<std::size_t>> unit_files;
-    for (std::size_t index = 0; index < files.size(); ++index) {
+    const auto all_chunks = metadata.value("chunks", halo::json::object());
+    const auto dag = build_file_dag_plan(files, all_chunks);
+    for (const std::size_t index : dag.order) {
         for (const auto& ref : files[index].value("chunks", halo::json::array())) {
             const auto hash = ref.at("hash").get<std::string>();
             file_units[index].insert(hash);
-            const auto& chunk = metadata.at("chunks").at(hash);
+            const auto& chunk = all_chunks.at(hash);
             if (chunk.contains("delta") && chunk["delta"].is_object()) {
-                const auto donor = chunk["delta"].value("donor", files.size());
-                if (donor >= index) throw std::runtime_error("invalid delta donor in MCP decode unit");
-                file_units[index].insert(file_units[donor].begin(), file_units[donor].end());
+                const auto& dm = chunk["delta"];
+                auto add_donor_units = [&](std::size_t donor) {
+                    if (donor >= files.size() || donor == index) {
+                        throw std::runtime_error("invalid delta donor in MCP decode unit");
+                    }
+                    file_units[index].insert(file_units[donor].begin(), file_units[donor].end());
+                };
+                if (dm.contains("donors") && dm["donors"].is_array() && !dm["donors"].empty()) {
+                    for (const auto& dj : dm["donors"]) {
+                        if (!dj.is_number_unsigned()) throw std::runtime_error("invalid delta donor in MCP decode unit");
+                        add_donor_units(dj.get<std::size_t>());
+                    }
+                } else {
+                    add_donor_units(dm.value("donor", files.size()));
+                }
             }
         }
         for (const auto& hash : file_units[index]) unit_files[hash].insert(index);
@@ -7862,11 +7885,13 @@ void append_archive(
         }
     }
     if (!all_lineage.empty()) {
+        const auto prev_depth_cap = metadata.value("delta", halo::json::object()).value("depth_cap", 0ULL);
+        const auto merged_depth_cap = std::max<std::uint64_t>(prev_depth_cap, static_cast<std::uint64_t>(eff.delta_depth));
         metadata["delta"] = {
             {"enabled", true},
             {"codec", last_wdelta},
             {"tau", eff.delta_tau},
-            {"depth_cap", eff.delta_depth},
+            {"depth_cap", merged_depth_cap},
             {"min_raw_bytes", kDeltaMinRawBytes},
         };
         auto cp = metadata.value("checkpoint_profile", halo::json::object());
@@ -7951,6 +7976,8 @@ int main(int argc, char** argv) {
                     if (options.profile == "hot" || options.profile == "agent" || options.profile == "archival") {
                         options.intent = options.profile;
                         options.profile = "archive";
+                    } else {
+                        options.intent.clear();
                     }
                     if (options.profile != "archive" && options.profile != "max" && options.profile != "dataset" && options.profile != "checkpoint") throw std::runtime_error("--profile must be hot, agent, archival, archive, max, dataset, or checkpoint");
                     if (options.profile == "dataset") {
@@ -7963,6 +7990,8 @@ int main(int argc, char** argv) {
                 } else if (arg == "--codec" || arg == "--force-codec") {
                     if (i + 1 >= argc) throw std::runtime_error("missing --codec value");
                     options.requested_codec = argv[++i];
+                    options.llm.hdet2 = false;
+                    options.llm.online_adapt = false;
                     if (options.requested_codec == "llm-ac-det2") {
                         options.llm.hdet2 = true;
                         options.requested_codec = "llm-ac-det";

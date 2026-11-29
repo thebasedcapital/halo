@@ -800,6 +800,8 @@ Pooler::Pooler(const hdet1::DetSession& session, const std::vector<std::uint8_t>
 
 void Pooler::on_begin(const std::vector<std::int32_t>& tokens, int block) {
     block_ = block > 0 ? block : 1024;
+    std::fill(sums_.begin(), sums_.end(), 0);
+    std::fill(counts_.begin(), counts_.end(), 0u);
     token_start_.resize(tokens.size());
     std::uint64_t at = 0;
     std::vector<std::int32_t> one(1);
@@ -1044,8 +1046,20 @@ std::vector<std::uint8_t> encode_section(const Section& s) {
     if (s.version != kVersionV1 && s.version != kVersionV2 && s.version != kVersionV3 && s.version != kVersionV4) {
         throw std::runtime_error("unsupported HSEM version in encode_section");
     }
-    if (s.version == kVersionV2 && (s.bits != 1 && s.bits != 2)) {
-        throw std::runtime_error("unsupported HSEM2 bit width in encode_section");
+    if (s.version == kVersionV1 && s.vectors.size() != s.passages.size() * kDim) {
+        throw std::runtime_error("inconsistent HSEM1 vector payload size in encode_section");
+    }
+    if (s.version == kVersionV2) {
+        if (s.bits != 1 && s.bits != 2) {
+            throw std::runtime_error("unsupported HSEM2 bit width in encode_section");
+        }
+        if (s.codes.size() != s.passages.size() * static_cast<std::size_t>(s.bits) * kWords ||
+            s.f_scale.size() != s.passages.size()) {
+            throw std::runtime_error("inconsistent HSEM2 RaBitQ payload size in encode_section");
+        }
+    }
+    if (s.version == kVersionV3 && s.fly_codes.size() != s.passages.size() * kFlyBytes) {
+        throw std::runtime_error("inconsistent HSEM3 FlyHash payload size in encode_section");
     }
     if (s.version == kVersionV4 &&
         (s.bq_codes.size() != s.passages.size() * kBqBytes || s.f_scale.size() != s.passages.size())) {
@@ -1259,6 +1273,9 @@ std::vector<Hit> search(const Section& s, const std::vector<std::int8_t>& q, std
     if (k == 0) return {};
 
     if (s.version == kVersionV1) {
+        if (s.norm2.size() != n || s.vectors.size() != n * kDim) {
+            throw std::runtime_error("HSEM1 section is unfinalized or malformed (call finalize_norms())");
+        }
         std::vector<Hit> hits(n);
         for (std::size_t p = 0; p < n; ++p) {
             std::int32_t dot = 0;

@@ -86,7 +86,7 @@ public:
         ctx_ = ctx;
         n_ = n;
         remaining_.store(static_cast<unsigned>(helpers_.size()), std::memory_order_relaxed);
-        epoch_.fetch_add(1, std::memory_order_release);
+        epoch_.fetch_add(1, std::memory_order_seq_cst);
         wake_sleepers();
         run_slice(0);
         // Bounded spin, then yield: with more workers than free hardware
@@ -115,7 +115,7 @@ private:
     }
 
     void wake_sleepers() {
-        if (sleepers_.load(std::memory_order_acquire) > 0) {
+        if (sleepers_.load(std::memory_order_seq_cst) > 0) {
             const std::lock_guard<std::mutex> lock(mu_);
             cv_.notify_all();
         }
@@ -138,8 +138,8 @@ private:
                     continue;
                 }
                 std::unique_lock<std::mutex> lock(mu_);
-                sleepers_.fetch_add(1, std::memory_order_release);
-                cv_.wait(lock, [&] { return epoch_.load(std::memory_order_acquire) != seen; });
+                sleepers_.fetch_add(1, std::memory_order_seq_cst);
+                cv_.wait(lock, [&] { return epoch_.load(std::memory_order_seq_cst) != seen; });
                 sleepers_.fetch_sub(1, std::memory_order_release);
             }
             seen = epoch_.load(std::memory_order_acquire);

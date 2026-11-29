@@ -766,6 +766,7 @@ public:
         match_mass_.clear();
         match_total_ = 0;
         has_match_ = false;
+        has_pending_cdf_ = false;
     }
 
     void build_cdf(const std::int32_t* raw_logits,
@@ -906,6 +907,7 @@ public:
         if (a_local == 0) {
             cum_out[0] = 0;
             for (std::uint32_t v = 0; v < vocab_; ++v) cum_out[v + 1] = cum_out[v] + llm_freqs_[v];
+            has_pending_cdf_ = true;
             return;
         }
 
@@ -950,9 +952,14 @@ public:
         }
         cum_out[0] = 0;
         for (std::uint32_t v = 0; v < vocab_; ++v) cum_out[v + 1] = cum_out[v] + mix_freqs_[v];
+        has_pending_cdf_ = true;
     }
 
     void observe(std::int32_t tok) {
+        if (!has_pending_cdf_) {
+            throw std::logic_error("OnlineProbMixAdapter::observe() called without a preceding build_cdf()");
+        }
+        has_pending_cdf_ = false;
         if (tok < 0 || static_cast<std::uint32_t>(tok) >= vocab_) return;
         const auto y = static_cast<std::uint32_t>(tok);
         const std::size_t pos = hist_.size();
@@ -1085,6 +1092,7 @@ private:
     std::vector<std::uint64_t> match_mass_;
     std::uint64_t match_total_ = 0;
     bool has_match_ = false;
+    bool has_pending_cdf_ = false;
 };
 
 std::string sha256_hex(const std::vector<std::uint8_t>& data) {
@@ -1398,7 +1406,7 @@ std::vector<std::uint8_t> hln7_encode_bytes(
         };
 
         const bool use_spec = spec_decode_enabled();
-        const bool try_gpu_v4 = (!online_adapt && observer == nullptr && intk::cuda_enabled());
+        bool try_gpu_v4 = (!online_adapt && observer == nullptr && intk::cuda_enabled());
         intk::CudaCanonMaskDesc gpu_cm_desc{};
         const intk::CudaCanonMaskDesc* gpu_cm_ptr = nullptr;
         if (try_gpu_v4 && canon_mask != nullptr) {
@@ -1512,6 +1520,10 @@ std::vector<std::uint8_t> hln7_encode_bytes(
                             }
                             continue;
                         }
+                        if (pos > 0u) {
+                            throw std::runtime_error("HDET2 mid-wave GPU v4 causal encode failed (cannot fall back to unpopulated CPU KV cache)");
+                        }
+                        try_gpu_v4 = false;
                     }
                     eng.step_causal_batch_multi(*batch_state, causal_slot_lanes.data(), causal_slot_tokens.data(), total_slots);
 

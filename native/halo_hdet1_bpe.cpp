@@ -569,9 +569,6 @@ void decode_utf8_into(std::string_view text, std::vector<Codepoint>& out) {
 std::mutex g_canon_mutex;
 std::unordered_map<std::uint64_t, gguf::TokenizerInfo> g_registered_infos;
 std::unordered_map<std::uint64_t, std::unique_ptr<BpeCanonMask>> g_cached_masks;
-const std::string* g_fast_vocab_ptr = nullptr;
-std::size_t g_fast_vocab_size = 0;
-const BpeCanonMask* g_fast_mask_ptr = nullptr;
 
 }  // namespace
 
@@ -999,20 +996,11 @@ void register_tokenizer_info(const gguf::TokenizerInfo& info) {
 
 const BpeCanonMask* find_or_build_canon_mask(const std::vector<std::string>& vocab, const std::string& model_path) {
     if (vocab.empty()) return nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_canon_mutex);
-        if (g_fast_vocab_ptr == vocab.data() && g_fast_vocab_size == vocab.size() && g_fast_mask_ptr != nullptr) {
-            return g_fast_mask_ptr;
-        }
-    }
     const std::uint64_t fp = vocab_fingerprint(vocab);
     std::lock_guard<std::mutex> lock(g_canon_mutex);
     const auto found_mask = g_cached_masks.find(fp);
     if (found_mask != g_cached_masks.end()) {
-        g_fast_vocab_ptr = vocab.data();
-        g_fast_vocab_size = vocab.size();
-        g_fast_mask_ptr = found_mask->second.get();
-        return g_fast_mask_ptr;
+        return found_mask->second.get();
     }
     auto found_info = g_registered_infos.find(fp);
     if (found_info == g_registered_infos.end() && !model_path.empty()) {
@@ -1023,9 +1011,6 @@ const BpeCanonMask* find_or_build_canon_mask(const std::vector<std::string>& voc
     auto mask = std::make_unique<BpeCanonMask>(found_info->second);
     const BpeCanonMask* ptr = mask.get();
     g_cached_masks.emplace(fp, std::move(mask));
-    g_fast_vocab_ptr = vocab.data();
-    g_fast_vocab_size = vocab.size();
-    g_fast_mask_ptr = ptr;
     return ptr;
 }
 
