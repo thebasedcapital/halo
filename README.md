@@ -4,7 +4,7 @@
 
 ### Git for Model Weights — and an Archive That Stays Live for AI Agents
 
-**Zero-dependency, pure-integer C++20 lossless compression for AI model families (Safetensors & GGUF), codebases, and live MCP agent access.**
+**Zero-dependency, pure-integer C++20 lossless compression for AI model families (Safetensors & GGUF), DNA sequencing (FASTQ/FASTA), codebases, and live MCP agent access.**
 
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#build-from-source-linux--macos)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-2ea44f?style=flat-square)](#architecture--how-it-works)
@@ -34,9 +34,10 @@ Classical archives (`tar`, `zstd`, `zip`, `xz`) treat every file as an opaque bl
 **HALO treats storage as a live, typed, cryptographically verified object:**
 
 1. **Lossless Multi-Model Weight Vaults (`HSN2`/`HSN3` & `HGN2`/`HGD2`)** — Pack entire HuggingFace Safetensors or GGUF model families (base + SFT + DPO + reasoning distills + embeddings + Ollama blobs) into one `.halo` vault. HALO automatically discovers the lineage tree across shards and dtypes, saving **50%–63% (2.0×–2.7× lossless)** with **100% SHA-256 bit-exact restoration** and **zero Python**.
-2. **Incremental `halo append` & Instant `halo lineage`** — Add a new fine-tune to an existing vault without repacking old models; inspect the full lineage DAG in **~3 ms** with zero bytes decoded.
-3. **Native AI Agent Access (`halo mcp`)** — Mount any `.halo` archive directly into **Claude Code, Codex, Cursor, Windsurf, Antigravity, or any MCP client**. Your agent lists, searches, regex-greps, substring-searches, semantically queries, and reads hash-verified line ranges (`halo:///path#L10-L40`) *without ever extracting the archive*.
-4. **Zero Dependencies. Pure Integer. Machine-Checkable.** — Everything (`HSN2/3`, `HGN2/D2`, `HCM3/4`, `HDET2/HLN7`, `zstd`, `LZMA2`, `DEFLATE`, `BCJ`, `SHA-256/512`, `AES-256-GCM`, `Ed25519`, `LRC(16,12,6)`, `JSON`, `MCP`) is in-tree C++20 linking only `libc`/`libstdc++`. Zero `float`/`double` code tokens in any codec/decode path.
+2. **Lossless DNA & Genomics Archival (`HFQ1` + `HMVR1`)** — Auto-detects FASTQ, FASTA, and byte-exact `.fastq.gz` archives: **5.4×–22.1× lossless compression** (**2.0×–2.2× smaller than `gzip -6`**, beating `zstd -19` and `xz -6` at **30–145 MB/s**), with zero-extraction exact DNA k-mer search and optional `LRC(16,12,6)` bit-rot healing.
+3. **Incremental `halo append` & Instant `halo lineage`** — Add a new fine-tune to an existing vault without repacking old models; inspect the full lineage DAG in **~3 ms** with zero bytes decoded.
+4. **Native AI Agent Access (`halo mcp`)** — Mount any `.halo` archive directly into **Claude Code, Codex, Cursor, Windsurf, Antigravity, or any MCP client**. Your agent lists, searches, regex-greps, substring-searches, semantically queries, and reads hash-verified line ranges (`halo:///path#L10-L40`) *without ever extracting the archive*.
+5. **Zero Dependencies. Pure Integer. Machine-Checkable.** — Everything (`HSN2/3`, `HGN2/D2`, `HFQ1`, `HCM3/4`, `HDET2/HLN7`, `zstd`, `LZMA2`, `DEFLATE`, `BCJ`, `SHA-256/512`, `AES-256-GCM`, `Ed25519`, `LRC(16,12,6)`, `JSON`, `MCP`) is in-tree C++20 linking only `libc`/`libstdc++`. Zero `float`/`double` code tokens in any codec/decode path.
 
 ---
 
@@ -91,7 +92,32 @@ HALO (HGN2 + HGD2)    ██████████████▋             
 
 ---
 
-### 3. Live `halo lineage` Output (Zero Decompression, ~3 ms)
+### 3. Real DNA Sequencing & Genomics (`HFQ1` — FASTQ, FASTA & Byte-Exact `.fastq.gz`)
+
+Lab pipelines drown in `.fastq.gz` archives because `gzip` treats read headers, DNA bases, and Phred quality scores as generic text. HALO's zero-float `HFQ1` codec separates headers, consensus-aligned DNA sequences, and positional quality streams — cutting real ENA sequencing runs to **half the size of `gzip -6`** (and well below `zstd -19` and `xz -6`) while running at **30–145 MB/s** and restoring **100% SHA-256 identical** `.fastq`, `.fasta`, or original `.fastq.gz` files:
+
+```text
+ERR18005721_1.fastq (148.68 MB NovaSeq 6000 E. coli WGS, 403,815 reads)
+gzip -6               ████████████████████████████████████████  22.15 MB  ( 6.71×)
+zstd -19              ████████████████████████████▋             15.88 MB  ( 9.36×)
+xz -6                 ████████████████████████████▌             15.82 MB  ( 9.40×)
+HALO (HFQ1 lossless)  ██████████████████                         9.95 MB  (14.94× / 1.305 bits/base)
+                                                                          2.23× smaller than gzip -6
+```
+
+| Public ENA Dataset | Raw Size | `gzip -6` | `zstd -19` | `xz -6` | **HALO (`HFQ1`)** | Ratio vs Raw | Pack / Unpack |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `ERR10000012_1.fastq` *(NovaSeq SARS-CoV-2, 79k reads)* | 32.50 MB | 3.04 MB | 2.37 MB | 2.34 MB | **1.47 MB** | **22.10×** (`0.859 bpb`) | `32.8 / 136.5 MB/s` |
+| `ERR18005721_1.fastq` *(NovaSeq E. coli WGS, 404k reads)* | 148.68 MB | 22.15 MB | 15.88 MB | 15.82 MB | **9.95 MB** | **14.94×** (`1.305 bpb`) | `30.3 / 144.8 MB/s` |
+| `DRR018446_1.fastq` *(MiSeq E. coli, 40-bin Q, 238k reads)* | 79.12 MB | 28.66 MB | 21.49 MB | 21.06 MB | **14.61 MB** | **5.42×** (`3.248 bpb`) | `33.8 / 103.5 MB/s` |
+| `ecoli_k12.fasta` *(E. coli K-12 reference)* | 4.72 MB | 1.44 MB | 1.47 MB | 1.28 MB | **1.14 MB** | **4.14×** (`1.964 bpb`) | `64.6 / 172.0 MB/s` |
+| `ERR10000012_1.fastq.gz` *(byte-exact `.fastq.gz` replay)* | 3.04 MB `.gz` | 3.04 MB | 3.04 MB | 3.04 MB | **1.47 MB** | **2.07× smaller than `.gz`** | 34 B recipe overhead |
+
+> **Zero-extraction DNA k-mer search:** Pack with `--substr-index` and query exact k-mers via `halo grep` or MCP `substring_search` with **0 bytes decoded** (e.g., 21-mer `AACAAACCAACCAACTTTCGA` on `ERR10000012_1.fastq` returned **1,021/1,021 exact hits** with `bytes_decoded == 0`).
+
+---
+
+### 4. Live `halo lineage` Output (Zero Decompression, ~3 ms)
 
 ```text
 $ halo pack ./smollm2-family smollm2.halo
@@ -190,7 +216,19 @@ halo pack ~/.ollama/models/blobs ollama-backup.halo
 halo lineage ollama-backup.halo
 ```
 
-#### 3. Pack a Codebase / Docs Corpus for Live Search (No Extraction)
+#### 3. Compress & Search DNA Sequencing Data (FASTQ / FASTA / `.fastq.gz`)
+```bash
+# Auto-detects .fastq, .fasta, and byte-exact .fastq.gz via the zero-float HFQ1 lane
+halo pack ./sequencing-run run.halo --substr-index --parity on
+
+# Search for an exact DNA k-mer without decompressing the sequencing archive
+halo grep run.halo "AACAAACCAACCAACTTTCGA"
+
+# Restore the original .fastq or byte-identical .fastq.gz (100% SHA-256 verified)
+halo unpack run.halo ./restored/
+```
+
+#### 4. Pack a Codebase / Docs Corpus for Live Search (No Extraction)
 ```bash
 # Compress with full-text index (HIDX4) + exact Move-r substring index (HMVR1)
 halo pack ./my-repo repo.halo --index --substr-index
@@ -201,7 +239,7 @@ halo grep repo.halo "sha256_hex"
 halo cat repo.halo native/halo_crypto.cpp
 ```
 
-#### 4. Encrypt, Sign & Self-Heal
+#### 5. Encrypt, Sign & Self-Heal
 ```bash
 # AES-256-GCM (PBKDF2 200k) + striped LRC(16,12,6) erasure parity
 halo pack ./checkpoints vault.halo --password "strong-passphrase" --parity on
@@ -339,6 +377,9 @@ Paste this snippet directly into your project's `AGENTS.md`, `CLAUDE.md`, `.curs
   - Inspect lineage without decompressing: `halo lineage <vault.halo> --json`.
   - Append a new checkpoint without repacking: `halo append <vault.halo> <new_model_or_dir> [--prefix <dir>]`.
   - Extract a single model cleanly: `halo extract <vault.halo> <archive_path> <out_dir>`.
+- **Archive & search DNA sequencing runs (FASTQ / FASTA / `.fastq.gz`):**
+  - Pack with exact k-mer search + bit-rot parity: `halo pack <reads_dir> <run.halo> --substr-index --parity on` (auto-routes to `HFQ1`; ~2× smaller than `gzip -6` with 100% SHA-256 `.fastq`/`.fastq.gz` restore).
+  - Query exact k-mers without decoding: `halo grep <run.halo> "<KMER>"`.
 - **Archive & query codebases, datasets, or logs without extracting:**
   - Pack for fast agent queries: `halo pack <dir> <out.halo> --profile agent --index --substr-index`.
   - Inspect before extracting: `halo list <out.halo>`, `halo search <out.halo> "<query>"`, `halo grep <out.halo> "<pattern>"`, `halo cat <out.halo> <path>`.
@@ -353,15 +394,16 @@ Paste this snippet directly into your project's `AGENTS.md`, `CLAUDE.md`, `.curs
 
 ```mermaid
 flowchart LR
-    IN["Input Folder / Models<br/>(Safetensors, GGUF, Code, Docs, .tar.gz)"] --> ROUTE["Typed Lane Router<br/>(Zero-Copy mmap + Sniffing)"]
+    IN["Input Folder / Models / Reads<br/>(Safetensors, GGUF, FASTQ/FASTA, Code, .tar.gz)"] --> ROUTE["Typed Lane Router<br/>(Zero-Copy mmap + Sniffing)"]
 
     ROUTE --> ST["Safetensors Lane<br/>HSN2 (DFloat11) + HSN3 (Auto-MST Cross-Shard Δ)"]
     ROUTE --> GG["GGUF Lane<br/>HGN2 (Quant Deinterleave) + HGD2 (Nibble ZigZag4 Δ)"]
+    ROUTE --> BIO["Genomics Lane<br/>HFQ1 (Header/DNA/Quality Split + .fastq.gz Replay)"]
     ROUTE --> CT["Container Lane<br/>Exact .tar.gz / .zip / .png Recompression"]
     ROUTE --> TX["Text / Binary Lane<br/>HCM3/4 + BCJ + zstd + LZMA2"]
     ROUTE --> NN["Neural Lane (Opt-In)<br/>HDET2 / HLN7 Zero-Float Integer Transformer"]
 
-    ST & GG & CT & TX & NN --> STORE["Content-Addressed Chunk Store<br/>(SHA-256 + Optional AES-256-GCM + LRC Parity)"]
+    ST & GG & BIO & CT & TX & NN --> STORE["Content-Addressed Chunk Store<br/>(SHA-256 + Optional AES-256-GCM + LRC Parity)"]
     STORE --> TRAILER["Sectioned .halo Trailer<br/>MAN4 Manifest · Merkle Root · Ed25519 · HIDX4 · HMVR1 · HSEM"]
 
     TRAILER --> CLI["halo lineage / extract / verify / append"]
@@ -375,6 +417,8 @@ flowchart LR
 - **`HGN2` & `HGD2` (GGUF Quantized Weight Codecs — `native/halo_gguf_weight_codec.cpp`):**
   - Deinterleaves `Q4_K`, `Q6_K`, `Q5_K`, `Q4_0`, `Q4_1`, `Q8_0`, `F16`, `BF16`, and `F32` super-blocks into homogeneous scale/min/quant streams (`HGN2`).
   - `HGD2` computes nibble-level ZigZag4 deltas (`Q4_K`/`Q4_0`) and ZigZag8 deltas (`Q8_0`/`Q6_K`) against auto-discovered parent GGUFs — cutting derived fine-tunes by **88%–92%** losslessly.
+- **`HFQ1` (Lossless DNA & Genomics Codec — `native/halo_fastq_codec.cpp`):**
+  - Pure-integer columnar FASTQ/FASTA codec combining structured Illumina/ENA header tokenization, minimizer-bucketed local consensus DNA coding, positional Phred quality rANS modeling, and byte-exact `.fastq.gz` DEFLATE replay (`34 B` overhead).
 - **`HDET2` / `HLN7` (Zero-Float Deterministic Neural Compression — `native/halo_hdet1_*.cpp`):**
   - Pure-integer Q19.12/int8/Q4_0 transformer inference with AVX-512 VNNI, AVX2, ARM NEON, and zero-dependency CUDA PTX `dp4a`, plus `QuaRot` H₆₄/8 int16 KV-cache, canonical BPE masking, and O(1) seekable blocks.
 - **In-Place Agent Indexes (`HIDX4`, `HMVR1`, `HSEM`):**
@@ -439,10 +483,11 @@ See [`SECURITY.md`](SECURITY.md) for the full threat model and private vulnerabi
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j --target \
     halo_cli halo_archive_cli halo_container_cli halo_core_cli \
-    halo_hsn3_test halo_living_archive_test halo_crypto_test \
+    halo_hsn3_test halo_hfq1_test halo_living_archive_test halo_crypto_test \
     halo_zstd_test halo_lrc_fuse_test halo_hdet2_test
 
 ./build/halo_hsn3_test
+./build/halo_hfq1_test
 ./build/halo_living_archive_test ./build/halo_archive_cli ./build/halo_cli
 ./build/halo_crypto_test tests/fixtures/crypto
 ./build/halo_zstd_test

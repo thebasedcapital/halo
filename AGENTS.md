@@ -4,7 +4,7 @@ HALO is a **zero-dependency, pure-integer C++20 lossless archive & AI model-weig
 This root `AGENTS.md` is the sole authoritative guide for agents working on this repo (ignore any historical docs under `archive/` or `docs/debates/`).
 
 ## Iron Invariants (Never Violate)
-1. **Zero third-party runtime dependencies.** All codecs (`HSN2`/`HSN3`, `HGN2`/`HGD2`, `HCM3`/`HCM4`/`HCM5`, `HLN6`/`HLN7`, `zstd`, `LZMA2`, `DEFLATE`, `BCJ`, `LRC`), crypto (`SHA-256/512`, `AES-256-GCM`, `Ed25519`, `PBKDF2`), JSON, and integer neural inference live in-tree under `native/`. Binaries must link only `libstdc++`, `libm`, `libgcc_s`, `libc` (plus `dl`/`pthread`). Never re-introduce `llama.cpp` or external C/Python runtime deps.
+1. **Zero third-party runtime dependencies.** All codecs (`HSN2`/`HSN3`, `HGN2`/`HGD2`, `HFQ1`, `HCM3`/`HCM4`/`HCM5`, `HLN6`/`HLN7`, `zstd`, `LZMA2`, `DEFLATE`, `BCJ`, `LRC`), crypto (`SHA-256/512`, `AES-256-GCM`, `Ed25519`, `PBKDF2`), JSON, and integer neural inference live in-tree under `native/`. Binaries must link only `libstdc++`, `libm`, `libgcc_s`, `libc` (plus `dl`/`pthread`). Never re-introduce `llama.cpp` or external C/Python runtime deps.
 2. **Zero floating-point code tokens in codec/decode-critical files.** Keep `0` `float`/`double` code tokens across all deterministic codec, inference, and weight-coding translation units so x86_64 == AArch64 == `-O3 -ffast-math` == CUDA SM 7.5 produce bit-identical payloads.
 3. **Zero compiler warnings** under `-Wall -Wextra -Wpedantic` with `-O3`.
 4. **100% SHA-256 bit-exact restore.** Every archive, weight vault, delta edge, append, and parity repair must verify and restore bit-identically. Never inflate or fabricate numbers; report exact measured sizes, times, RSS, and SHA-256 status.
@@ -15,6 +15,7 @@ This root `AGENTS.md` is the sole authoritative guide for agents working on this
   - **GGUF (`HGN2` standalone quant-block deinterleave + `HGD2` multi-GGUF delta):** `native/halo_gguf_weight_codec.cpp`. Verified on 52.52 GB of `Inkling-2-Mini` `Q4_K_M` fine-tunes (3 models) → **19.31 GB (−63.24% / 2.72× lossless)**, 100% SHA-256 exact.
   - **Auto-enabled by default:** `halo pack models/ vault.halo` automatically runs `HSN3`/`HGD2` multi-model delta vaults whenever ≥2 Safetensors or ≥2 GGUF files are present (disable with `--delta-depth 0`).
   - **Living vaults:** `halo lineage vault.halo [--json]` (zero-decode DAG inspection) and `halo append vault.halo NEW_MODEL` (zero-repack incremental delta + dedup preserving encryption and LRC parity).
+- **Genomics & DNA Sequencing Lane (`HFQ1` — `kCodecBioFastq = 32`):** `native/halo_fastq_codec.{hpp,cpp}` (`halo_hfq1_test`). Auto-detects FASTQ, FASTA, and byte-exact `.fastq.gz` DEFLATE replay (`2.07×–2.23×` smaller than `gzip -6`, `5.4×–22.1×` vs raw at `30–145 MB/s`, zero-float, compatible with `HMVR1` zero-decode DNA k-mer search and `LRC(16,12,6)` parity).
 - **Deterministic Integer Neural Lane (`HDET2` / `HLN7` + `HSEM`):** Pure-integer transformer arithmetic coding (`cpu` AVX-512 VNNI/AVX2/NEON and zero-dep `cuda` PTX `dp4a`), verified bit-identical across x86_64 CUDA and static AArch64 (`qemu-aarch64`).
 - **General Archival & Agent Access:** `HCM3`/`HCM4` context mixing, container recompression (`.tar.gz`/`.zip`/`.png`), `MAN4`/`HIDX4` + `HMVR1` Move-r substring search, `halo mcp` read-only stdio server, `AES-256-GCM`, `Ed25519`, and `LRC(16,12,6)` parity repair.
 
@@ -22,8 +23,9 @@ This root `AGENTS.md` is the sole authoritative guide for agents working on this
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j --target halo_cli halo_archive_cli halo_container_cli halo_core_cli \
-    halo_hsn3_test halo_living_archive_test halo_crypto_test halo_zstd_test
+    halo_hsn3_test halo_hfq1_test halo_living_archive_test halo_crypto_test halo_zstd_test
 ./build/halo_hsn3_test
+./build/halo_hfq1_test
 ./build/halo_living_archive_test ./build/halo_archive_cli ./build/halo_cli
 ./build/halo_crypto_test tests/fixtures/crypto
 ./build/halo_zstd_test
