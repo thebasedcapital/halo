@@ -170,7 +170,7 @@ Total: 1345272064 B raw -> 627376545 B vault (-53.36%, 717.9 MB saved)
 
 ## Quick Start
 
-### Install (Linux — One Line)
+### Install (Linux & macOS — One Line)
 
 HALO has **zero third-party dependencies** — just a C++20 compiler, CMake, and git:
 

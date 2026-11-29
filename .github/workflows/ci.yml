@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64 (GCC Release + Invariants)
+            os: ubuntu-24.04
+            check_invariants: true
+            run_asan: true
+          - name: macOS arm64 (Apple Clang Release)
+            os: macos-15
+            check_invariants: false
+            run_asan: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify zero-float codec invariant
+        if: matrix.check_invariants
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          files = [
+              "native/halo_safetensors_weight_codec.cpp",
+              "native/halo_gguf_weight_codec.cpp",
+              "native/halo_fastq_codec.hpp",
+              "native/halo_fastq_codec.cpp",
+              "native/halo_zstd.cpp",
+              "native/halo_cm3.cpp",
+              "native/halo_crypto.cpp",
+              "native/halo_mover.cpp",
+              "native/halo_det_infer.cpp",
+              "native/halo_det_codec.cpp",
+              "native/halo_rans.cpp",
+              "native/halo_deflate_replay.cpp",
+          ]
+          bad = []
+          for f in files:
+              src = pathlib.Path(f).read_text()
+              src = re.sub(r"//.*", "", src)
+              src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+              src = re.sub(r'"(?:\\.|[^"\\])*"', '""', src)
+              hits = re.findall(r"\b(?:float|double)\b", src)
+              if hits:
+                  bad.append((f, len(hits)))
+          if bad:
+              print("ERROR: floating-point tokens found in deterministic codec files:", bad)
+              sys.exit(1)
+          print(f"OK: 0 float/double tokens across {len(files)} codec/decode files")
+          PY
+
+      - name: Configure CMake (Release)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build CLI and core test targets
+        run: |
+          cmake --build build -j --target \
+            halo_cli halo_archive_cli halo_container_cli halo_core_cli \
+            halo_hsn3_test halo_hfq1_test halo_crypto_test halo_zstd_test \
+            halo_lrc_fuse_test halo_mover_test halo_json_test \
+            halo_deflate_replay_test halo_bcj_test \
+            halo_container_malformed_smoke halo_living_archive_test \
+            halo_hsem_test halo_hdet2_test
+
+      - name: Verify zero third-party runtime dependencies (Linux)
+        if: matrix.check_invariants
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, sys
+          allowed = {
+              "linux-vdso.so.1", "libstdc++.so.6", "libm.so.6",
+              "libgcc_s.so.1", "libc.so.6", "libpthread.so.0", "libdl.so.2",
+          }
+          for bin_path in ["build/halo_cli", "build/halo_archive_cli", "build/halo_container_cli", "build/halo_core_cli"]:
+              out = subprocess.check_output(["ldd", bin_path], text=True)
+              for line in out.splitlines():
+                  m = re.match(r"^\s*([^\s=>]+)", line)
+                  if not m:
+                      continue
+                  lib = m.group(1)
+                  if lib.startswith("/lib") or lib.startswith("/usr/lib"):
+                      continue
+                  if lib not in allowed:
+                      print(f"ERROR: unexpected shared library dependency in {bin_path}: {lib}")
+                      sys.exit(1)
+          print("OK: zero third-party runtime dependencies")
+          PY
+
+      - name: Run native unit & integration tests
+        run: |
+          ./build/halo_cli --version
+          ./build/halo_cli --help >/dev/null
+          ./build/halo_hsn3_test
+          ./build/halo_hfq1_test
+          ./build/halo_crypto_test tests/fixtures/crypto
+          ./build/halo_zstd_test
+          ./build/halo_lrc_fuse_test
+          ./build/halo_mover_test
+          ./build/halo_json_test
+          ./build/halo_deflate_replay_test
+          ./build/halo_bcj_test
+          ./build/halo_container_malformed_smoke
+          ./build/halo_hsem_test
+          ./build/halo_hdet2_test
+          ./build/halo_living_archive_test ./build/halo_archive_cli ./build/halo_cli
+
+      - name: Run Python MCP & Hatch tests
+        run: |
+          python3 tests/mcp/test_mcp.py ./build/halo_archive_cli
+          if [ -f tests/hatch/test_hatch.py ]; then
+            python3 tests/hatch/test_hatch.py ./build/halo_archive_cli
+          fi
+
+      - name: Run ASan+UBSan sanitizer checks (Linux)
+        if: matrix.run_asan
+        run: |
+          cmake --build build -j --target halo_lzma_test_asan halo_container_mutation_fuzz_asan
+          ./build/halo_lzma_test_asan
+          ./build/halo_container_mutation_fuzz_asan

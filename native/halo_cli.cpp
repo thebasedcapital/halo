@@ -1,4 +1,5 @@
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
@@ -7,6 +8,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -43,10 +47,26 @@ void usage() {
 
 fs::path sibling_binary(const char* self, const std::string& name) {
     std::error_code ec;
+#if defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    if (size > 0) {
+        std::string buf(size, '\0');
+        if (_NSGetExecutablePath(buf.data(), &size) == 0) {
+            fs::path exe = fs::canonical(fs::path(buf.c_str()), ec);
+            if (!ec && exe.has_parent_path()) return exe.parent_path() / name;
+        }
+    }
+#else
     const fs::path exe = fs::read_symlink("/proc/self/exe", ec);
     if (!ec && exe.has_parent_path()) return exe.parent_path() / name;
+#endif
     fs::path path(self);
-    if (path.has_parent_path()) return path.parent_path() / name;
+    if (path.has_parent_path()) {
+        fs::path resolved = fs::canonical(path, ec);
+        if (!ec && resolved.has_parent_path()) return resolved.parent_path() / name;
+        return path.parent_path() / name;
+    }
     return fs::current_path() / name;
 }
 
@@ -86,6 +106,14 @@ int main(int argc, char** argv) {
             return 2;
         }
         const std::string command = argv[1];
+        if (command == "-h" || command == "--help" || command == "help") {
+            usage();
+            return 0;
+        }
+        if (command == "-V" || command == "--version" || command == "version") {
+            std::cout << "halo 1.0.0 (HALO format v0.3, zero-dep C++20)\n";
+            return 0;
+        }
         std::vector<std::string> rest;
         for (int i = 2; i < argc; ++i) rest.emplace_back(argv[i]);
 
