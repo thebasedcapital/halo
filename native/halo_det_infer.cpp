@@ -22,8 +22,6 @@ namespace {
 
 constexpr std::uint32_t kFreqTotal = 1u << 18;
 constexpr std::uint32_t kCtx = 4096;
-constexpr std::int32_t kQLogitMax = 0x3fffffff;
-constexpr std::int32_t kQLogitMin = -0x40000000;
 
 
 std::vector<std::uint8_t> read_all(const std::string& path) {

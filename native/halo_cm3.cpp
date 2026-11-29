@@ -102,7 +102,7 @@ inline bool have_avx2() {
 #endif
 }
 
-inline bool have_avx512() {
+[[maybe_unused]] inline bool have_avx512() {
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(HALO_CM3_FORCE_SCALAR)
     return __builtin_cpu_supports("avx512f") &&
            __builtin_cpu_supports("avx512dq") &&
@@ -144,7 +144,7 @@ constexpr auto kCharClass = [] {
 }();
 
 // Bit 0: alnum, Bit 1: upper, Bit 2: digit, Bits 4..7: number_format code (0..6).
-constexpr auto kByteFlags = [] {
+[[maybe_unused]] constexpr auto kByteFlags = [] {
     std::array<std::uint8_t, 256> t{};
     for (int c = 0; c < 256; ++c) {
         std::uint8_t f = 0;
@@ -164,7 +164,7 @@ constexpr auto kByteFlags = [] {
     return t;
 }();
 
-constexpr auto kToLower = [] {
+[[maybe_unused]] constexpr auto kToLower = [] {
     std::array<std::uint8_t, 256> t{};
     for (int c = 0; c < 256; ++c) {
         t[c] = static_cast<std::uint8_t>((c >= 'A' && c <= 'Z') ? (c + 32) : c);
@@ -927,8 +927,6 @@ constexpr int kTopGate = 96;
 constexpr int kLongMatchMin = 32;
 constexpr int kShortMatchMin = 4;
 constexpr int kMatchMaxMisses = 16;
-// Final blend weights: mixer, SSE(c0), SSE(c1,c0), SSE(match), SSE(c2,c1,c0), SSE(expected byte).
-constexpr std::array<int, 6> kBlend = {2, 1, 2, 3, 2, 2};
 // The shared context table holds 2^(table_bits + 4) slots; match tables 2^table_bits buckets.
 constexpr int kSharedTableExtraBits = 4;
 
@@ -954,7 +952,6 @@ constexpr std::array<std::uint64_t, kCategoryContexts> kCatSeeds = {
 };
 constexpr std::uint64_t kGapSeed = mix64(201);
 constexpr std::uint64_t kLineWordSeed = mix64(207);
-constexpr std::uint64_t kOrder0Hash = mix64(44ULL << 58);
 
 // ---------------------------------------------------------------------------
 // Gem #15: Pure-integer Parameter-Free Coin-Betting Online Mixer (COCOB-Backprop,

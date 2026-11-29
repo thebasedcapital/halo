@@ -1,7 +1,7 @@
 # AGENTS.md — HALO Authoritative Engineering Guide
 
 HALO is a **zero-dependency, pure-integer C++20 lossless archive & AI model-weight vault format** (MIT).
-This root `AGENTS.md` is the sole authoritative guide for agents working on this repo (ignore any historical docs under `archive/` or `docs/debates/`).
+This root `AGENTS.md` is the sole authoritative guide for agents working on this repo.
 
 ## Iron Invariants (Never Violate)
 1. **Zero third-party runtime dependencies.** All codecs (`HSN2`/`HSN3`, `HGN2`/`HGD2`, `HFQ1`, `HCM3`/`HCM4`/`HCM5`, `HLN6`/`HLN7`, `zstd`, `LZMA2`, `DEFLATE`, `BCJ`, `LRC`), crypto (`SHA-256/512`, `AES-256-GCM`, `Ed25519`, `PBKDF2`), JSON, and integer neural inference live in-tree under `native/`. Binaries must link only `libstdc++`, `libm`, `libgcc_s`, `libc` (plus `dl`/`pthread`). Never re-introduce `llama.cpp` or external C/Python runtime deps.

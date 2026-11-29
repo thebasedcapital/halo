@@ -367,10 +367,6 @@ void stream_file_to(std::fstream& out, const fs::path& src) {
     if (!out) throw std::runtime_error("write failed streaming spilled chunk");
 }
 
-inline std::span<const std::uint8_t> chunk_bytes(const PreparedChunkPart& part) {
-    return part.mapped_weight ? part.mapped_weight->span() : std::span<const std::uint8_t>(part.raw);
-}
-
 inline std::size_t chunk_raw_size(const PreparedChunkPart& part) {
     return part.mapped_weight ? part.mapped_weight->size : part.raw.size();
 }

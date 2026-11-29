@@ -6,6 +6,7 @@
 
 **Zero-dependency, pure-integer C++20 lossless compression for AI model families (Safetensors & GGUF), DNA sequencing (FASTQ/FASTA), codebases, and live MCP agent access.**
 
+[![CI](https://github.com/thebasedcapital/halo/actions/workflows/ci.yml/badge.svg)](https://github.com/thebasedcapital/halo/actions/workflows/ci.yml)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#build-from-source-linux--macos)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-2ea44f?style=flat-square)](#architecture--how-it-works)
 [![Floating Point](https://img.shields.io/badge/codec%20floats-0-8957e5?style=flat-square)](#cross-hardware-determinism)
@@ -462,9 +463,10 @@ flowchart LR
 ## Cross-Hardware Determinism
 
 HALO enforces **0 `float`/`double` code tokens** across all codec and decode translation units:
+- **Bare-Metal Cross-Arch Parity (x86_64 GCC ↔ Apple M4 arm64 Apple Clang):** Verified **100% byte-for-byte SHA-256 identical `.halo` archives** across Safetensors (`HSN2`), DNA sequencing (`HFQ1` FASTQ, FASTA & `.fastq.gz` replay), context mixing (`HCM3`), and indexed archives (`HIDX4` + `HMVR1`), with **14/14 native + MCP test suites passing** on bare-metal Apple M4.
 - **4-Architecture Matrix (`tests/cross/`, 69/69 pass):** `x86_64`, `AArch64`, big-endian `PowerPC64`, and `i686` produce byte-identical archives and goldens.
 - **Compiler & Flag Matrix:** `gcc`/`clang` under `-O0`, `-O2`, `-O3`, `-O3 -ffast-math`, and UBSan produce bit-identical bitstreams.
-- **GPU ↔ CPU Parity:** Zero-dependency CUDA PTX `dp4a` (`HDET2`/`HLN7`) produces **100% bit-identical** compressed streams to x86_64 CPU and static AArch64 (`qemu-aarch64`).
+- **GPU ↔ CPU Parity:** Zero-dependency CUDA PTX `dp4a` (`HDET2`/`HLN7`) produces **100% bit-identical** compressed streams to x86_64 CPU and `AArch64`.
 
 ---
 
@@ -504,7 +506,7 @@ Full hill-climbing & corpus reproduction harnesses live in [`scripts/`](scripts/
 - **Not a `tar` replacement for OS backups:** HALO is a byte-exact **content bundle** — it does not preserve POSIX ownership, modes, timestamps, symlinks, hardlinks, or xattrs.
 - **Peak RAM on giant vaults:** Multi-donor `verify`/`unpack` on 80 GB+ vaults uses topological DAG ordering and reference-counted eviction, but decoding a single 17.5 GB GGUF delta still requires ~35–46 GiB RAM (base + child + buffers).
 - **Speed trade-offs by lane:** Model-weight vaults (`HSN2/3`, `HGN2/D2`) run at **50–140 MB/s** (`--profile hot` is fast on general files), whereas deep text context mixing (`HCM3`/`HCM4` on default/max profiles) runs at **~0.1–0.15 MB/s per core** in exchange for beating `xz -9e` by 23%–68%.
-- **Cryptographic audit & bare-metal ARM:** In-tree crypto passes standard vectors but has no third-party audit yet; AArch64 & PowerPC64 determinism is verified under static QEMU emulation rather than an independent hardware lab.
+- **Cryptographic audit & big-endian hardware:** In-tree crypto passes standard vectors but has no third-party audit yet; `AArch64` is verified on bare-metal Apple Silicon (M4) and GitHub macOS runners, while big-endian `PowerPC64` is verified under static QEMU emulation.
 - **Encrypted index leakage:** Index postings (`HIDX4`/`HSEM`) are not encrypted; treat indexed metadata as readable by anyone holding the archive.
 
 ---

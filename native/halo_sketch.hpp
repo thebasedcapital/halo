@@ -247,7 +247,8 @@ inline void scan_syncmer_window(const std::uint8_t* data, std::size_t len, Botto
         for (std::size_t k = 0; k < tile_kmers; ++k) {
             const std::uint64_t hp = hbuf[k + kSyncmerT];
             open_pos[n_open] = static_cast<std::uint16_t>(k);
-            n_open += static_cast<std::size_t>((hp < m4[k]) & (hp <= m4[k + kSyncmerT + 1]));
+            n_open += static_cast<std::size_t>(
+                static_cast<int>(hp < m4[k]) & static_cast<int>(hp <= m4[k + kSyncmerT + 1]));
         }
 
         // Closed-syncmer boundary minimizer predicate reusing m4 (zero extra memory):
