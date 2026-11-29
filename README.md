@@ -4,7 +4,7 @@
 
 ### Git for Model Weights — and an Archive That Stays Live for AI Agents
 
-**Zero-dependency, pure-integer C++20 lossless compression for AI model families (Safetensors & GGUF), DNA & genomics (FASTQ/FASTA/VCF + PBWT), codebases, and live MCP agent access.**
+**Zero-dependency, pure-integer C++20 lossless compression for AI model families (Safetensors & GGUF), DNA & genomics (FASTQ/Paired-End/VCF/GTF/BED/SAM/BAM), codebases, and live MCP agent access.**
 
 [![CI](https://github.com/thebasedcapital/halo/actions/workflows/ci.yml/badge.svg)](https://github.com/thebasedcapital/halo/actions/workflows/ci.yml)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#build-from-source-linux--macos)
@@ -35,10 +35,10 @@ Classical archives (`tar`, `zstd`, `zip`, `xz`) treat every file as an opaque bl
 **HALO treats storage as a live, typed, cryptographically verified object:**
 
 1. **Lossless Multi-Model Weight Vaults (`HSN2`/`HSN3` & `HGN2`/`HGD2`)** — Pack entire HuggingFace Safetensors or GGUF model families (base + SFT + DPO + reasoning distills + embeddings + Ollama blobs) into one `.halo` vault. HALO automatically discovers the lineage tree across shards and dtypes, saving **50%–63% (2.0×–2.7× lossless)** with **100% SHA-256 bit-exact restoration** and **zero Python**.
-2. **Lossless DNA & Genomics Archival (`HFQ1` / `HFQ1-PE` + `HVC1` Dual-PBWT + `HMVR1`)** — Auto-detects Illumina short-read & Paired-End (`R1+R2`), Oxford Nanopore long-read FASTQ, FASTA, 1000 Genomes multi-sample VCF (via pure-integer Durbin PBWT), and byte-exact `.fastq.gz` / `.vcf.gz` BGZF archives: **2.0×–2.4× smaller than `gzip -6`**, beating `zstd -19` and `xz -6` across short-read, long-read, and cohort VCFs with zero-extraction DNA k-mer search and optional `LRC(16,12,6)` bit-rot healing.
+2. **Lossless DNA & Genomics Archival (`HFQ1` / `HFQ1-PE`, `HVC1`, `HBG1` & `HBM1`)** — Auto-detects Illumina short-read & Paired-End (`R1+R2` `.fastq` & `.fastq.gz`), Oxford Nanopore long-read FASTQ, FASTA, 1000 Genomes multi-sample VCF (Durbin Dual-PBWT, `253×`), human `GFF3`/`GTF`/`BED`/`PAF` (`67×`), and reference-free `SAM`/`BAM` (`1.57×` smaller than `.bam` with zero external FASTA): **100% SHA-256 bit-exact restore** with Tabix/BAI-free genomic region querying (`halo bio-query` & MCP `bio_query`), zero-decode DNA k-mer search, and optional `LRC(16,12,6)` bit-rot healing.
 3. **Incremental `halo append` & Instant `halo lineage`** — Add a new fine-tune to an existing vault without repacking old models; inspect the full lineage DAG in **~3 ms** with zero bytes decoded.
-4. **Native AI Agent Access (`halo mcp`)** — Mount any `.halo` archive directly into **Claude Code, Codex, Cursor, Windsurf, Antigravity, or any MCP client**. Your agent lists, searches, regex-greps, substring-searches, semantically queries, and reads hash-verified line ranges (`halo:///path#L10-L40`) *without ever extracting the archive*.
-5. **Zero Dependencies. Pure Integer. Machine-Checkable.** — Everything (`HSN2/3`, `HGN2/D2`, `HFQ1`, `HVC1`, `HCM3/4`, `HDET2/HLN7`, `zstd`, `LZMA2`, `DEFLATE`, `BCJ`, `SHA-256/512`, `AES-256-GCM`, `Ed25519`, `LRC(16,12,6)`, `JSON`, `MCP`) is in-tree C++20 linking only `libc`/`libstdc++`. Zero `float`/`double` code tokens in any codec/decode path.
+4. **Native AI Agent Access (`halo mcp`)** — Mount any `.halo` archive directly into **Claude Code, Codex, Cursor, Windsurf, Antigravity, or any MCP client**. Your agent lists, searches, regex-greps, substring-searches, semantically queries, runs genomic `bio_query`, and reads hash-verified line ranges (`halo:///path#L10-L40`) *without ever extracting the archive*.
+5. **Zero Dependencies. Pure Integer. Machine-Checkable.** — Everything (`HSN2/3`, `HGN2/D2`, `HFQ1`, `HVC1`, `HBG1`, `HBM1`, `HCM3/4`, `HDET2/HLN7`, `zstd`, `LZMA2`, `DEFLATE`, `BCJ`, `SHA-256/512`, `AES-256-GCM`, `Ed25519`, `LRC(16,12,6)`, `JSON`, `MCP`) is in-tree C++20 linking only `libc`/`libstdc++`. Zero `float`/`double` code tokens in any codec/decode path.
 
 ---
 
