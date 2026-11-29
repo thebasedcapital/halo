@@ -5,7 +5,11 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#if defined(__APPLE__)
+#include <cstdlib>
+#else
 #include <sys/random.h>
+#endif
 #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
 #include <immintrin.h>
 #define HALO_X86_SHA256 1
@@ -190,7 +194,11 @@ Bytes pbkdf2_sha256(std::string_view password,std::span<const std::uint8_t> salt
     Hmac h({reinterpret_cast<const std::uint8_t*>(password.data()),password.size()});Bytes input(salt.begin(),salt.end());input.resize(salt.size()+4);Bytes out(bytes);
     for(std::size_t pos=0;pos<bytes;pos+=32) { store_be(input.data()+salt.size(),std::uint32_t(pos/32+1));auto u=h.digest(input),t=u;for(std::uint32_t i=1;i<iterations;++i) { u=h.digest(u);for(unsigned j=0;j<32;++j)t[j]^=u[j]; }std::copy_n(t.begin(),std::min(std::size_t(32),bytes-pos),out.begin()+pos); }return out;
 }
+#if defined(__APPLE__)
+void random_fill(std::span<std::uint8_t> out) { if (!out.empty()) arc4random_buf(out.data(), out.size()); }
+#else
 void random_fill(std::span<std::uint8_t> out) { while(!out.empty()) { auto n=getrandom(out.data(),out.size(),0);if(n<0) { if(errno==EINTR) continue;throw std::runtime_error("getrandom failed"); } if(!n) throw std::runtime_error("getrandom made no progress");out=out.subspan(static_cast<std::size_t>(n)); } }
+#endif
 std::string base64_encode(std::span<const std::uint8_t> x) { constexpr char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";std::string out;out.reserve((x.size()+2)/3*4);for(std::size_t i=0;i<x.size();i+=3) { unsigned n=unsigned(x[i])<<16;if(i+1<x.size())n|=unsigned(x[i+1])<<8;if(i+2<x.size())n|=x[i+2];out+=alphabet[n>>18];out+=alphabet[(n>>12)&63];out+=i+1<x.size()?alphabet[(n>>6)&63]:'=';out+=i+2<x.size()?alphabet[n&63]:'='; }return out; }
 Bytes base64_decode(std::string_view text) { Bytes out;unsigned acc=0,bits=0;bool padded=false;for(char c:text) { if(c=='\n'||c=='\r'||c==' '||c=='\t') continue;if(c=='=') { padded=true;continue; }unsigned v;if(c>='A'&&c<='Z')v=c-'A';else if(c>='a'&&c<='z')v=c-'a'+26;else if(c>='0'&&c<='9')v=c-'0'+52;else if(c=='+')v=62;else if(c=='/')v=63;else throw std::runtime_error("invalid base64");if(padded)throw std::runtime_error("invalid base64 padding");acc=(acc<<6)|v;bits+=6;if(bits>=8) { bits-=8;out.push_back(static_cast<std::uint8_t>(acc>>bits)); } }if(bits==6 || (bits && (acc&((1U<<bits)-1))))throw std::runtime_error("invalid base64 tail");return out; }
 }

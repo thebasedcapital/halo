@@ -359,12 +359,50 @@ void test_cli(const fs::path& cli, const Bytes& elf_seed) {
         }
     }
 }
+Bytes synthetic_elf64() {
+    Bytes elf(0x400, 0);
+    elf[0] = 0x7F; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
+    elf[4] = 2; elf[5] = 1; elf[6] = 1;            // ELF64, little-endian, v1
+    elf[16] = 2;                                   // ET_EXEC
+    elf[18] = 62;                                  // EM_X86_64
+    put32(elf, 20, 1);                             // EV_CURRENT
+    put32(elf, 32, 0x40);                          // e_phoff = 0x40
+    put32(elf, 40, 0x300);                         // e_shoff = 0x300
+    elf[52] = 64;                                  // e_ehsize
+    elf[54] = 56; elf[56] = 1;                     // e_phentsize = 56, e_phnum = 1
+    elf[58] = 64; elf[60] = 2;                     // e_shentsize = 64, e_shnum = 2
+    // Program header 0: PT_LOAD (1), PF_R|PF_X (5), offset=0x100, vaddr=0x401000, filesz=0x180
+    put32(elf, 0x40 + 0, 1);
+    put32(elf, 0x40 + 4, 5);
+    put32(elf, 0x40 + 8, 0x100);
+    put32(elf, 0x40 + 16, 0x401000);
+    put32(elf, 0x40 + 32, 0x180);
+    put32(elf, 0x40 + 40, 0x180);
+    // Section header 1: SHT_PROGBITS (1), SHF_ALLOC|SHF_EXECINSTR (6), addr=0x401000, offset=0x100, size=0x180
+    const std::size_t sh1 = 0x300 + 64;
+    put32(elf, sh1 + 4, 1);
+    put32(elf, sh1 + 8, 6);
+    put32(elf, sh1 + 16, 0x401000);
+    put32(elf, sh1 + 24, 0x100);
+    put32(elf, sh1 + 32, 0x180);
+    // Populate executable section with sample x86-64 CALL/JMP instructions.
+    for (std::size_t off = 0x100; off + 5 <= 0x280; off += 8) {
+        elf[off] = (off & 8) ? 0xE8 : 0xE9;
+        put32(elf, off + 1, static_cast<std::uint32_t>(0x40 - (off - 0x100)));
+    }
+    return elf;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
         test_vectors();
+#if defined(__linux__)
         const auto self = read(argc > 2 ? argv[2] : "/proc/self/exe");
+#else
+        const auto self = (argc > 2) ? read(argv[2]) : synthetic_elf64();
+#endif
         test_elf_detect(self);
         test_pe_detect();
         test_slice_append();
