@@ -3924,4 +3924,32 @@ Bytes decode_paired_payload(View payload, View r1_data) {
     return out;
 }
 
+Bytes encode_phred_block(View quals, const std::vector<std::uint32_t>& read_lens) {
+    std::vector<std::uint32_t> offsets(read_lens.size());
+    std::size_t total = 0;
+    for (std::size_t i = 0; i < read_lens.size(); ++i) {
+        offsets[i] = static_cast<std::uint32_t>(total);
+        total += read_lens[i];
+    }
+    need(total == quals.size(), "phred block length mismatch");
+    for (const std::uint8_t c : quals) need(is_valid_phred(c), "invalid Phred+33 byte");
+    const Bytes qvec(quals.begin(), quals.end());
+    const Bytes empty_n;
+    return encode_qualities(qvec, empty_n, offsets, read_lens, nullptr, false);
+}
+
+Bytes decode_phred_block(View payload, const std::vector<std::uint32_t>& read_lens) {
+    std::vector<std::uint32_t> offsets(read_lens.size());
+    std::size_t total = 0;
+    for (std::size_t i = 0; i < read_lens.size(); ++i) {
+        offsets[i] = static_cast<std::uint32_t>(total);
+        total += read_lens[i];
+    }
+    Reader r{payload, 0U};
+    const Bytes empty_n;
+    Bytes out = decode_qualities(r, total, empty_n, offsets, read_lens, nullptr, false);
+    r.finish();
+    return out;
+}
+
 }  // namespace halo::bio

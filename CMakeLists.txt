@@ -215,6 +215,11 @@ target_include_directories(halo_bed_codec_native PUBLIC native)
 target_compile_options(halo_bed_codec_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
 target_link_libraries(halo_bed_codec_native PUBLIC halo_zstd_native halo_lzma_native halo_deflate_replay_native halo_checksum_native pthread)
 
+add_library(halo_bam_codec_native native/halo_bam_codec.cpp)
+target_include_directories(halo_bam_codec_native PUBLIC native)
+target_compile_options(halo_bam_codec_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bam_codec_native PUBLIC halo_fastq_codec_native halo_zstd_native halo_lzma_native halo_deflate_replay_native halo_checksum_native pthread)
+
 add_executable(halo_hfq1_test native/halo_hfq1_test.cpp)
 target_compile_options(halo_hfq1_test PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
 target_link_libraries(halo_hfq1_test PRIVATE halo_fastq_codec_native halo_crypto_native)
@@ -228,6 +233,12 @@ target_compile_options(halo_hbg1_test PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wp
 target_link_libraries(halo_hbg1_test PRIVATE halo_bed_codec_native halo_crypto_native)
 add_test(NAME halo_hbg1_test COMMAND halo_hbg1_test)
 set_tests_properties(halo_hbg1_test PROPERTIES TIMEOUT 120)
+
+add_executable(halo_hbm1_test native/halo_hbm1_test.cpp)
+target_compile_options(halo_hbm1_test PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_hbm1_test PRIVATE halo_bam_codec_native halo_crypto_native)
+add_test(NAME halo_hbm1_test COMMAND halo_hbm1_test)
+set_tests_properties(halo_hbm1_test PROPERTIES TIMEOUT 120)
 add_dependencies(halo_hfq1_test halo_archive_cli)
 add_test(NAME halo_hfq1_test COMMAND halo_hfq1_test $<TARGET_FILE:halo_archive_cli>)
 set_tests_properties(halo_hfq1_test PROPERTIES TIMEOUT 300)
@@ -240,7 +251,7 @@ add_executable(halo_archive_cli
 )
 target_compile_definitions(halo_archive_cli PRIVATE HALO_WEIGHT_CODEC_LIBRARY)
 target_compile_options(halo_archive_cli PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
-target_link_libraries(halo_archive_cli PRIVATE halo_query_native halo_cm_native halo_cm2_native halo_cm3_native halo_png_structure_native halo_zstd_native halo_mover_native halo_crypto_native halo_fastq_codec_native halo_vcf_codec_native halo_bed_codec_native pthread)
+target_link_libraries(halo_archive_cli PRIVATE halo_query_native halo_cm_native halo_cm2_native halo_cm3_native halo_png_structure_native halo_zstd_native halo_mover_native halo_crypto_native halo_fastq_codec_native halo_vcf_codec_native halo_bed_codec_native halo_bam_codec_native pthread)
 
 add_library(halo_auto_plan_native native/halo_auto_plan.cpp)
 target_compile_options(halo_auto_plan_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
@@ -458,7 +469,7 @@ endif()
 # One harness, many decoder targets. halo_fuzz_replay replays committed regression inputs
 # (tests/fuzz-regressions/<target>/) in every normal build.
 set(HALO_FUZZ_LIBS halo_cm_native halo_cm2_native halo_cm3_native halo_container_lane_native
-    halo_deflate_replay_native halo_fastq_codec_native halo_vcf_codec_native halo_bed_codec_native halo_lzma_native halo_png_structure_native halo_vm_native
+    halo_deflate_replay_native halo_fastq_codec_native halo_vcf_codec_native halo_bed_codec_native halo_bam_codec_native halo_lzma_native halo_png_structure_native halo_vm_native
     halo_zlib_native halo_zstd_native halo_mover_native halo_query_native halo_crypto_native)
 add_executable(halo_fuzz_replay fuzz/halo_fuzz.cpp native/halo_mcp.cpp)
 target_compile_definitions(halo_fuzz_replay PRIVATE HALO_FUZZ_STANDALONE)

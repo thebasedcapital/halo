@@ -16,6 +16,7 @@
 #include "halo_fastq_codec.hpp"
 #include "halo_vcf_codec.hpp"
 #include "halo_bed_codec.hpp"
+#include "halo_bam_codec.hpp"
 #include "halo_json.hpp"
 #include "halo_lzma.hpp"
 #include "halo_mcp.hpp"
@@ -143,6 +144,7 @@ const Target kTargets[] = {
     {"hfq1", [](Bytes d) { (void)halo::bio::decode_payload(d); }},
     {"hvc1", [](Bytes d) { (void)halo::vcf::decode_payload(d); }},
     {"hbg1", [](Bytes d) { (void)halo::bed::decode_payload(d); }},
+    {"hbm1", [](Bytes d) { (void)halo::bam::decode_payload(d); }},
     {"lavector", [](Bytes d) { (void)halo::pgm::LaVector::deserialize(d); }},
     {"binary-fuse", [](Bytes d) { (void)halo::BinaryFuse8::deserialize(d); }},
 };

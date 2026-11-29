@@ -523,7 +523,7 @@ void write_block(BitWriter& out, View raw, const std::vector<Token>& tokens, boo
 // No platform library or encoder version participates in recipe reconstruction.
 Bytes encode(View input, Params params, View target = {}, std::size_t* search_work = nullptr,
              std::size_t output_limit = std::numeric_limits<std::size_t>::max(),
-             View dictionary = {}) {
+             View dictionary = {}, std::size_t* input_budget = nullptr) {
     // A split view avoids copying the payload merely to prefix preset history.
     struct Source {
         View input, dictionary;
@@ -635,6 +635,11 @@ Bytes encode(View input, Params params, View target = {}, std::size_t* search_wo
     };
     const auto flush = [&](std::size_t end, bool final) {
         need(end >= block_start && end <= raw.size());
+        if (input_budget) {
+            const std::size_t step = end - block_start;
+            need(step <= *input_budget);
+            *input_budget -= step;
+        }
         write_block(out, raw.subspan(block_start, end - block_start), tokens, final,
                     params.strategy, block_start >= window_base);
         tokens.clear();
@@ -943,8 +948,10 @@ std::optional<Analysis> analyze(View data, std::size_t max_inflated, std::size_t
         auto decoded = parse(data, std::min(max_inflated, kBudget), &program);
         const auto original = data.first(decoded.consumed);
         // Search misses are not decode failures: structural replay follows.
-        std::size_t input_work = 128u * 1024u * 1024u;
-        std::size_t match_work = 256u * 1024u * 1024u;
+        // Charge actual processed bytes inside encode() so early block-0 mismatches
+        // on large (>128 MiB) single-member .gz files cost ~64 KiB instead of the whole file.
+        std::size_t input_work = std::max<std::size_t>(512u * 1024u * 1024u, decoded.bytes.size() * 2u + 16u * 1024u * 1024u);
+        std::size_t match_work = std::max<std::size_t>(512u * 1024u * 1024u, decoded.bytes.size() * 8u);
         constexpr std::array<unsigned, 10> levels{6,9,1,0,5,4,7,8,2,3};
         constexpr std::array<unsigned, 7> windows{15,9,12,14,13,11,10};
         constexpr std::array<unsigned, 9> memories{8,9,1,7,6,5,4,3,2};
@@ -952,10 +959,10 @@ std::optional<Analysis> analyze(View data, std::size_t max_inflated, std::size_t
             for (auto strategy : {0u,1u,2u,3u,4u}) for (auto level : levels)
               for (unsigned flavor = 0; flavor <= (memory == 8 && window == 15 && strategy == 0 && level ? 1u : 0u); ++flavor)
               for (unsigned framing = 0; framing <= (level == 0 ? 1u : 0u); ++framing) {
-                if (decoded.bytes.size() > input_work || !match_work) continue;
-                input_work -= decoded.bytes.size();
+                if (!input_work || !match_work) continue;
                 try {
-                    const auto matched = encode(decoded.bytes, Params{level,window,memory,strategy,framing,flavor}, original, &match_work);
+                    const auto matched = encode(decoded.bytes, Params{level,window,memory,strategy,framing,flavor}, original, &match_work,
+                                                std::numeric_limits<std::size_t>::max(), {}, &input_work);
                     if (matched.size() != original.size() || !std::equal(matched.begin(), matched.end(), original.begin())) continue;
                     Bytes recipe{1, static_cast<std::uint8_t>(level | (strategy << 4) | (flavor << 7)),
                                  static_cast<std::uint8_t>((window - 9) | ((memory - 1) << 3) | (framing << 7))};
@@ -984,8 +991,8 @@ std::optional<Analysis> analyze(View data, std::size_t max_inflated, std::size_t
         // Only a complete, byte-verified correction program can supersede mode
         // 2. Both predictor trials share finite input and match-search budgets.
         const auto actual = index_program(program, decoded.bytes.size());
-        std::size_t prediction_work = 256u * 1024u * 1024u;
-        std::size_t prediction_input = 32u * 1024u * 1024u;
+        std::size_t prediction_work = std::max<std::size_t>(256u * 1024u * 1024u, decoded.bytes.size() * 8u);
+        std::size_t prediction_input = std::max<std::size_t>(64u * 1024u * 1024u, decoded.bytes.size() * 2u);
         for (auto level : {6u, 9u}) {
             if (decoded.bytes.size() > prediction_input || !prediction_work) continue;
             prediction_input -= decoded.bytes.size();

@@ -69,4 +69,16 @@ struct EncodeStats {
     std::span<const std::uint8_t> r1_data
 );
 
+// Reusable pure-integer Order-2 context-adaptive 4-way rANS Phred quality block codec
+// (expects ASCII Phred+33 bytes in [33..126], length == sum(read_lens)).
+[[nodiscard]] std::vector<std::uint8_t> encode_phred_block(
+    std::span<const std::uint8_t> quals,
+    const std::vector<std::uint32_t>& read_lens
+);
+
+[[nodiscard]] std::vector<std::uint8_t> decode_phred_block(
+    std::span<const std::uint8_t> payload,
+    const std::vector<std::uint32_t>& read_lens
+);
+
 }  // namespace halo::bio

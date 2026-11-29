@@ -321,10 +321,10 @@ json tool_definitions(bool semantic, bool hybrid, bool substr_index, bool bio_qu
     if (bio_query) {
         tools.push_back({
             {"name", "bio_query"},
-            {"title", "Genomic region & variant query (HVC1/HBG1)"},
-            {"description", "Tabix-free genomic interval query over indexed HVC1 VCF/.vcf.gz and HBG1 BED/GFF3/GTF files inside the archive. "
-                            "Set info_only=true for 0-byte-decode chromosome/coordinate/sample discovery; pass region (e.g. \"chrY:2655000-2657000\"), "
-                            "optional rsid, and optional samples array to decode ONLY overlapping sub-blocks and return sample-projected rows + decode receipt."},
+            {"title", "Genomic region, variant & alignment query (HVC1/HBG1/HBM1)"},
+            {"description", "Tabix/BAI-free genomic interval query over indexed HVC1 VCF/.vcf.gz, HBG1 BED/GFF3/GTF, and HBM1 SAM/BAM files inside the archive. "
+                            "Set info_only=true for 0-byte-decode chromosome/coordinate/sample/reference discovery; pass region (e.g. \"chr20:1000000-1005000\"), "
+                            "optional rsid/feature/qname, and optional samples array to decode ONLY overlapping sub-blocks and return rows + decode receipt."},
             {"inputSchema", schema({
                 {"path", {{"type", "string"}, {"description", "Archive path to a VCF/BED/GFF/GTF file (optional if archive has one genomic file)."}}},
                 {"region", {{"type", "string"}, {"description", "Genomic interval such as \"chrY:2655000-2657000\", \"Y:2655180\", or \"chr22\"."}}},
