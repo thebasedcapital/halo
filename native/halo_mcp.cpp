@@ -321,20 +321,19 @@ json tool_definitions(bool semantic, bool hybrid, bool substr_index, bool bio_qu
     if (bio_query) {
         tools.push_back({
             {"name", "bio_query"},
-            {"title", "Genomic region, variant & alignment query (HVC1/HBG1/HBM1)"},
-            {"description", "Tabix/BAI-free genomic interval query over indexed HVC1 VCF/.vcf.gz, HBG1 BED/GFF3/GTF, and HBM1 SAM/BAM files inside the archive. "
-                            "Set info_only=true for 0-byte-decode chromosome/coordinate/sample/reference discovery; pass region (e.g. \"chr20:1000000-1005000\"), "
-                            "optional rsid/feature/qname, and optional samples array to decode ONLY overlapping sub-blocks and return rows + decode receipt."},
+            {"title", "Structured bio-AI query (VCF/BED/BAM/PDB/mmCIF/MTX/MSA)"},
+            {"description", "Index-backed query over bio-AI files inside the archive without unpacking: HVC1 VCF/.vcf.gz, HBG1 BED/GFF3/GTF, HBM1 SAM/BAM, HPD1 PDB/mmCIF structures, HSC1 single-cell .mtx matrices, and HMS1 .a3m/.sto MSAs. "
+                            "Set info_only=true for 0-byte-decode directory discovery; pass region (e.g. \"chr20:1000000-1005000\", \"A:100-150\", \"col:1-10\", \"row:23961\", \"seq:1-100\") and optional filter token to decode ONLY overlapping sub-blocks."},
             {"inputSchema", schema({
-                {"path", {{"type", "string"}, {"description", "Archive path to a VCF/BED/GFF/GTF/SAM/BAM file (optional if archive has one genomic file)."}}},
-                {"region", {{"type", "string"}, {"description", "Genomic interval such as \"chrY:2655000-2657000\", \"Y:2655180\", or \"chr22\"."}}},
-                {"rsid", {{"type", "string"}, {"description", "Exact variant ID filter (e.g. \"rs2032652\")."}}},
-                {"feature", {{"type", "string"}, {"description", "Optional GTF/GFF3/BED feature or attribute filter."}}},
+                {"path", {{"type", "string"}, {"description", "Archive path to a bio file (optional if archive has one queryable bio file)."}}},
+                {"region", {{"type", "string"}, {"description", "Key/range interval such as \"chrY:2655000-2657000\", \"A:100-150\" (PDB chain:res), \"col:1-10\" or \"row:23961\" (MTX), or \"seq:1-100\" (MSA)."}}},
+                {"rsid", {{"type", "string"}, {"description", "Optional variant rsID or exact token filter (e.g. \"rs2032652\")."}}},
+                {"feature", {{"type", "string"}, {"description", "Optional feature/residue/ligand/seq_id substring filter (e.g. \"exon\", \"TRP\", \"UniRef100\")."}}},
                 {"qname", {{"type", "string"}, {"description", "Optional SAM/BAM read QNAME exact/prefix filter."}}},
                 {"samples", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Optional VCF sample names to project instead of returning all columns."}}},
                 {"limit", {{"type", "integer"}, {"minimum", 1}, {"maximum", 10000}, {"default", 100}}},
                 {"include_header", {{"type", "boolean"}, {"default", false}}},
-                {"info_only", {{"type", "boolean"}, {"default", false}, {"description", "Inspect embedded genomic directory only (0 blocks decoded)."}}},
+                {"info_only", {{"type", "boolean"}, {"default", false}, {"description", "Inspect embedded bio directory only (0 blocks decoded)."}}},
             })},
             {"annotations", read_only},
         });

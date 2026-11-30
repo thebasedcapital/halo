@@ -1,9 +1,8 @@
 #include "halo_vcf_codec.hpp"
 
+#include "halo_bio_common.hpp"
 #include "halo_checksum.hpp"
 #include "halo_deflate_replay.hpp"
-#include "halo_lzma.hpp"
-#include "halo_zstd.hpp"
 
 #include <algorithm>
 #include <array>
@@ -26,8 +25,18 @@
 namespace halo::vcf {
 namespace {
 
-using Bytes = std::vector<std::uint8_t>;
-using View = std::span<const std::uint8_t>;
+using halo::bio_common::Bytes;
+using halo::bio_common::View;
+using halo::bio_common::BioReader;
+using halo::bio_common::BlobHeaderStyle;
+using halo::bio_common::compress_lane;
+using halo::bio_common::decompress_lane;
+using halo::bio_common::put_u8;
+using halo::bio_common::put_varint;
+using halo::bio_common::sv_of;
+using halo::bio_common::vcf_lane_opts;
+using halo::bio_common::zigzag_dec;
+using halo::bio_common::zigzag_enc;
 
 constexpr std::uint8_t kModeVcf = 0;
 constexpr std::uint8_t kModeVcfGzip = 1;
@@ -45,145 +54,22 @@ constexpr std::size_t kIndexedBlockTargetBytes = 8ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kIndexedMinRawBytes = 16ULL * 1024ULL;
 constexpr std::size_t kMaxMultiBlocks = 8192U;
 constexpr std::size_t kMaxChroms = 1048576U;
-constexpr std::size_t kZstdFastThreshold = 16U * 1024U;
 
-[[noreturn]] void fail(const char* msg) {
-    throw std::runtime_error(std::string("HVC1: ") + msg);
-}
+[[noreturn]] void fail(const char* msg) { halo::bio_common::fail("HVC1", msg); }
+void need(bool cond, const char* msg) { halo::bio_common::need(cond, "HVC1", msg); }
 
-void need(bool cond, const char* msg) {
-    if (!cond) fail(msg);
-}
-
-// --- Pure-integer varint / ZigZag / blob serialization ----------------------
-
-void put_u8(Bytes& out, std::uint8_t v) { out.push_back(v); }
-
-void put_varint(Bytes& out, std::uint64_t v) {
-    do {
-        const std::uint8_t low = static_cast<std::uint8_t>(v & 0x7FU);
-        v >>= 7U;
-        out.push_back(static_cast<std::uint8_t>(low | (v ? 0x80U : 0U)));
-    } while (v != 0U);
-}
-
-std::uint64_t zigzag_enc(std::int64_t v) noexcept {
-    return (static_cast<std::uint64_t>(v) << 1U) ^ static_cast<std::uint64_t>(v >> 63);
-}
-
-std::int64_t zigzag_dec(std::uint64_t v) noexcept {
-    return static_cast<std::int64_t>((v >> 1U) ^ (~(v & 1U) + 1U));
-}
-
-struct Reader {
-    View data;
-    std::size_t pos = 0;
-
-    std::uint8_t u8() {
-        need(pos < data.size(), "truncated u8");
-        return data[pos++];
-    }
-
-    std::uint64_t varint(std::uint64_t limit = std::numeric_limits<std::uint64_t>::max()) {
-        std::uint64_t v = 0;
-        for (unsigned shift = 0; shift < 64; shift += 7) {
-            const std::uint8_t b = u8();
-            if (shift == 63 && (b & 0xFEU)) fail("varint overflow");
-            v |= static_cast<std::uint64_t>(b & 0x7FU) << shift;
-            if ((b & 0x80U) == 0U) {
-                need(v <= limit, "varint exceeds bound");
-                return v;
-            }
-        }
-        fail("varint too long");
-    }
-
-    View take(std::size_t n) {
-        need(pos <= data.size() && n <= data.size() - pos, "truncated span");
-        View s = data.subspan(pos, n);
-        pos += n;
-        return s;
-    }
-
-    void finish() const { need(pos == data.size(), "trailing bytes in HVC1 payload"); }
+struct Reader : BioReader {
+    Reader() noexcept : BioReader({}, 0, "HVC1") {}
+    Reader(View d, std::size_t p = 0) noexcept : BioReader(d, p, "HVC1") {}
+    void finish() const { BioReader::finish("trailing bytes in HVC1 payload"); }
 };
 
-Bytes zstd_smart_compress(View src) {
-    if (src.empty()) return {};
-    halo::zstd::EncodeOptions opts{};
-    if (src.size() <= kZstdFastThreshold) opts.level = 19;
-    else if (src.size() <= 2U * 1024U * 1024U) opts.level = 9;
-    else opts.level = 3;
-    return halo::zstd::compress(src, opts);
-}
-
 void write_blob(Bytes& out, View raw, bool try_lzma = false) {
-    if (raw.empty()) {
-        put_u8(out, 0);
-        put_varint(out, 0);
-        return;
-    }
-    const Bytes zcomp = zstd_smart_compress(raw);
-    Bytes best;
-    std::uint8_t best_tag = 0U;
-    std::size_t best_sz = raw.size();
-    if (!zcomp.empty() && zcomp.size() < best_sz) {
-        best = zcomp;
-        best_tag = 1U;
-        best_sz = zcomp.size();
-    }
-    if (try_lzma && raw.size() >= 4096U && raw.size() <= 16U * 1024U * 1024U) {
-        halo::lzma::Options lopt{};
-        lopt.dictionary_bytes = std::min<std::size_t>(8U * 1024U * 1024U, std::max<std::size_t>(65536U, raw.size()));
-        lopt.search_depth = 32U;
-        const Bytes lcomp = halo::lzma::encode(raw, lopt);
-        if (!lcomp.empty() && lcomp.size() < best_sz) {
-            best = lcomp;
-            best_tag = 2U;
-            best_sz = lcomp.size();
-        }
-    }
-    if (best_tag != 0U) {
-        put_u8(out, best_tag);
-        put_varint(out, raw.size());
-        put_varint(out, best.size());
-        out.insert(out.end(), best.begin(), best.end());
-    } else {
-        put_u8(out, 0);
-        put_varint(out, raw.size());
-        out.insert(out.end(), raw.begin(), raw.end());
-    }
+    compress_lane(out, raw, vcf_lane_opts(try_lzma));
 }
 
 Bytes read_blob(Reader& r, std::size_t max_raw) {
-    const std::uint8_t tag = r.u8();
-    const std::size_t raw_len = static_cast<std::size_t>(r.varint(max_raw));
-    if (raw_len == 0U) {
-        need(tag == 0U, "non-zero tag for empty blob");
-        return {};
-    }
-    if (tag == 0U) {
-        const View v = r.take(raw_len);
-        return Bytes(v.begin(), v.end());
-    }
-    if (tag == 1U) {
-        const std::size_t comp_len = static_cast<std::size_t>(r.varint(max_raw + 65536U));
-        const View comp = r.take(comp_len);
-        Bytes dec = halo::zstd::decompress(comp);
-        need(dec.size() == raw_len, "blob zstd size mismatch");
-        return dec;
-    }
-    if (tag == 2U) {
-        const std::size_t comp_len = static_cast<std::size_t>(r.varint(max_raw + 65536U));
-        const View comp = r.take(comp_len);
-        halo::lzma::Limits lim{};
-        lim.output_bytes = raw_len;
-        lim.dictionary_bytes = 64U * 1024U * 1024U;
-        Bytes dec = halo::lzma::decode(comp, lim);
-        need(dec.size() == raw_len, "blob lzma size mismatch");
-        return dec;
-    }
-    fail("unknown blob tag");
+    return decompress_lane(r, max_raw, BlobHeaderStyle::OmitCompLenWhenRaw);
 }
 
 // --- Line scanner & gzip prefix sniffer -------------------------------------
@@ -196,33 +82,10 @@ struct LineSpan {
 };
 
 bool next_line(View data, std::size_t& pos, LineSpan& out) noexcept {
-    if (pos >= data.size()) return false;
-    const std::size_t start = pos;
-    const void* nl_ptr = std::memchr(data.data() + start, '\n', data.size() - start);
-    if (nl_ptr == nullptr) {
-        out.off = start;
-        out.len = data.size() - start;
-        out.has_nl = false;
-        out.crlf = false;
-        pos = data.size();
-        return true;
-    }
-    const std::size_t nl = static_cast<std::size_t>(static_cast<const std::uint8_t*>(nl_ptr) - data.data());
-    out.off = start;
-    out.has_nl = true;
-    if (nl > start && data[nl - 1U] == '\r') {
-        out.crlf = true;
-        out.len = (nl - 1U) - start;
-    } else {
-        out.crlf = false;
-        out.len = nl - start;
-    }
-    pos = nl + 1U;
+    halo::bio_common::LineSpan ls{};
+    if (!halo::bio_common::next_line(data, pos, ls)) return false;
+    out = {ls.off, ls.len, ls.has_nl(), ls.crlf()};
     return true;
-}
-
-inline std::string_view sv_of(View data, std::size_t off, std::size_t len) noexcept {
-    return std::string_view(reinterpret_cast<const char*>(data.data() + off), len);
 }
 
 bool starts_with(std::string_view s, std::string_view prefix) noexcept {

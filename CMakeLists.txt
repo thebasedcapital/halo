@@ -210,25 +210,63 @@ add_executable(halo_cm3_test native/halo_cm3_test.cpp)
 target_compile_options(halo_cm3_test PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
 target_link_libraries(halo_cm3_test PRIVATE halo_cm3_native)
 
+add_library(halo_bio_common_native native/halo_bio_common.cpp)
+target_include_directories(halo_bio_common_native PUBLIC native)
+target_compile_options(halo_bio_common_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bio_common_native PUBLIC halo_zstd_native halo_lzma_native halo_deflate_replay_native halo_checksum_native pthread)
+
 add_library(halo_fastq_codec_native native/halo_fastq_codec.cpp)
 target_include_directories(halo_fastq_codec_native PUBLIC native)
 target_compile_options(halo_fastq_codec_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
-target_link_libraries(halo_fastq_codec_native PUBLIC halo_zstd_native halo_deflate_replay_native halo_checksum_native pthread)
+target_link_libraries(halo_fastq_codec_native PUBLIC halo_bio_common_native)
 
 add_library(halo_vcf_codec_native native/halo_vcf_codec.cpp)
 target_include_directories(halo_vcf_codec_native PUBLIC native)
 target_compile_options(halo_vcf_codec_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
-target_link_libraries(halo_vcf_codec_native PUBLIC halo_zstd_native halo_lzma_native halo_deflate_replay_native halo_checksum_native pthread)
+target_link_libraries(halo_vcf_codec_native PUBLIC halo_bio_common_native)
 
 add_library(halo_bed_codec_native native/halo_bed_codec.cpp)
 target_include_directories(halo_bed_codec_native PUBLIC native)
 target_compile_options(halo_bed_codec_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
-target_link_libraries(halo_bed_codec_native PUBLIC halo_zstd_native halo_lzma_native halo_deflate_replay_native halo_checksum_native pthread)
+target_link_libraries(halo_bed_codec_native PUBLIC halo_bio_common_native)
 
 add_library(halo_bam_codec_native native/halo_bam_codec.cpp)
 target_include_directories(halo_bam_codec_native PUBLIC native)
 target_compile_options(halo_bam_codec_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
-target_link_libraries(halo_bam_codec_native PUBLIC halo_fastq_codec_native halo_zstd_native halo_lzma_native halo_deflate_replay_native halo_checksum_native pthread)
+target_link_libraries(halo_bam_codec_native PUBLIC halo_fastq_codec_native halo_bio_common_native)
+
+add_library(halo_pdb_codec_native native/halo_pdb_codec.cpp)
+target_include_directories(halo_pdb_codec_native PUBLIC native)
+target_compile_options(halo_pdb_codec_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_pdb_codec_native PUBLIC halo_bio_common_native)
+
+add_library(halo_sc_codec_native native/halo_sc_codec.cpp)
+target_include_directories(halo_sc_codec_native PUBLIC native)
+target_compile_options(halo_sc_codec_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_sc_codec_native PUBLIC halo_bio_common_native)
+
+add_library(halo_msa_codec_native native/halo_msa_codec.cpp)
+target_include_directories(halo_msa_codec_native PUBLIC native)
+target_compile_options(halo_msa_codec_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_msa_codec_native PUBLIC halo_bio_common_native)
+
+add_executable(halo_hpd1_test native/halo_hpd1_test.cpp)
+target_compile_options(halo_hpd1_test PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_hpd1_test PRIVATE halo_pdb_codec_native halo_crypto_native)
+add_test(NAME halo_hpd1_test COMMAND halo_hpd1_test)
+set_tests_properties(halo_hpd1_test PROPERTIES TIMEOUT 120)
+
+add_executable(halo_hsc1_test native/halo_hsc1_test.cpp)
+target_compile_options(halo_hsc1_test PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_hsc1_test PRIVATE halo_sc_codec_native halo_crypto_native)
+add_test(NAME halo_hsc1_test COMMAND halo_hsc1_test)
+set_tests_properties(halo_hsc1_test PROPERTIES TIMEOUT 120)
+
+add_executable(halo_hms1_test native/halo_hms1_test.cpp)
+target_compile_options(halo_hms1_test PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_hms1_test PRIVATE halo_msa_codec_native halo_crypto_native)
+add_test(NAME halo_hms1_test COMMAND halo_hms1_test)
+set_tests_properties(halo_hms1_test PROPERTIES TIMEOUT 120)
 
 add_executable(halo_hfq1_test native/halo_hfq1_test.cpp)
 target_compile_options(halo_hfq1_test PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
@@ -253,6 +291,20 @@ add_dependencies(halo_hfq1_test halo_archive_cli)
 add_test(NAME halo_hfq1_test COMMAND halo_hfq1_test $<TARGET_FILE:halo_archive_cli>)
 set_tests_properties(halo_hfq1_test PROPERTIES TIMEOUT 300)
 
+add_library(halo_bio_registry_native native/halo_bio_registry.cpp)
+target_include_directories(halo_bio_registry_native PUBLIC native)
+target_compile_options(halo_bio_registry_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_bio_registry_native PUBLIC
+  halo_bio_common_native
+  halo_fastq_codec_native
+  halo_vcf_codec_native
+  halo_bed_codec_native
+  halo_bam_codec_native
+  halo_pdb_codec_native
+  halo_sc_codec_native
+  halo_msa_codec_native
+)
+
 add_executable(halo_archive_cli
   native/halo_archive_cli.cpp
   native/halo_mcp.cpp
@@ -261,7 +313,7 @@ add_executable(halo_archive_cli
 )
 target_compile_definitions(halo_archive_cli PRIVATE HALO_WEIGHT_CODEC_LIBRARY)
 target_compile_options(halo_archive_cli PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
-target_link_libraries(halo_archive_cli PRIVATE halo_query_native halo_cm_native halo_cm2_native halo_cm3_native halo_png_structure_native halo_zstd_native halo_mover_native halo_crypto_native halo_fastq_codec_native halo_vcf_codec_native halo_bed_codec_native halo_bam_codec_native pthread)
+target_link_libraries(halo_archive_cli PRIVATE halo_query_native halo_cm_native halo_cm2_native halo_cm3_native halo_png_structure_native halo_zstd_native halo_mover_native halo_crypto_native halo_bio_registry_native pthread)
 
 add_library(halo_auto_plan_native native/halo_auto_plan.cpp)
 target_compile_options(halo_auto_plan_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)

@@ -269,7 +269,8 @@ void copy_match(Bytes& out, unsigned length, unsigned distance, std::size_t limi
 // Shared, bounded RFC 1951 parser. The optional program omits literal bytes:
 // those are already available in the separately compressed inflated payload.
 Inflated parse(View data, std::size_t limit, Bytes* program = nullptr,
-               std::size_t recipe_limit = kBudget, View dictionary = {}) {
+               std::size_t recipe_limit = kBudget, View dictionary = {},
+               bool stop_at_limit = false) {
     // Only compressed positions count bits; the caller's output limit is bytes.
     need(data.size() <= std::numeric_limits<std::size_t>::max() / 8);
     dictionary = dictionary.last(std::min<std::size_t>(dictionary.size(), 32768));
@@ -295,7 +296,13 @@ Inflated parse(View data, std::size_t limit, Bytes* program = nullptr,
             append(*program, packed.data, recipe_limit);
         }
         if (!h.kind) {
-            need(h.stored <= limit - result.bytes.size());
+            const std::size_t room = limit - result.bytes.size();
+            if (stop_at_limit && h.stored >= room) {
+                for (std::size_t i = 0; i < room; ++i) byte(result.bytes, bits.get(8), limit);
+                result.consumed = bits.pos / 8;
+                return result;
+            }
+            need(h.stored <= room);
             for (unsigned i = 0; i < h.stored; ++i) byte(result.bytes, bits.get(8), limit);
         } else {
             std::size_t run = 0;
@@ -303,7 +310,15 @@ Inflated parse(View data, std::size_t limit, Bytes* program = nullptr,
                 need(tokens < token_limit);
                 ++tokens;
                 const auto symbol = h.lit.read(bits);
-                if (symbol < 256) { byte(result.bytes, symbol, limit); ++run; continue; }
+                if (symbol < 256) {
+                    byte(result.bytes, symbol, limit);
+                    ++run;
+                    if (stop_at_limit && result.bytes.size() >= limit) {
+                        result.consumed = bits.pos / 8;
+                        return result;
+                    }
+                    continue;
+                }
                 need(symbol <= 285);
                 if (program) { var(*program, run, recipe_limit); byte(*program, symbol - 256, recipe_limit); }
                 run = 0;
@@ -317,7 +332,14 @@ Inflated parse(View data, std::size_t limit, Bytes* program = nullptr,
                     if (kLengthExtra[index]) byte(*program, le, recipe_limit);
                     var(*program, distance, recipe_limit);
                 }
-                copy_match(result.bytes, kLengthBase[index] + le, distance, limit, dictionary);
+                const unsigned mlen = kLengthBase[index] + le;
+                if (stop_at_limit && mlen >= limit - result.bytes.size()) {
+                    const unsigned take = static_cast<unsigned>(limit - result.bytes.size());
+                    copy_match(result.bytes, take, distance, limit, dictionary);
+                    result.consumed = bits.pos / 8;
+                    return result;
+                }
+                copy_match(result.bytes, mlen, distance, limit, dictionary);
             }
         }
     } while (!final);
@@ -990,7 +1012,12 @@ Bytes corrected_program(View delta, const ReplayIndex& prediction,
 } // namespace
 
 std::optional<Inflated> inflate(View data, std::size_t max_inflated, View dictionary) {
-    try { return parse(data, max_inflated, nullptr, kBudget, dictionary); }
+    try { return parse(data, max_inflated, nullptr, kBudget, dictionary, false); }
+    catch (const std::runtime_error&) { return std::nullopt; }
+}
+
+std::optional<Inflated> inflate_prefix(View data, std::size_t max_bytes) {
+    try { return parse(data, max_bytes, nullptr, kBudget, {}, true); }
     catch (const std::runtime_error&) { return std::nullopt; }
 }
 

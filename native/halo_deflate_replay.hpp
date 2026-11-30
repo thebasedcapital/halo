@@ -23,6 +23,11 @@ std::optional<Inflated> inflate(std::span<const std::uint8_t> data,
                                 std::size_t max_inflated,
                                 std::span<const std::uint8_t> dictionary = {});
 
+// Fast prefix-only inflater: stops as soon as `max_bytes` are decoded (even mid-block),
+// enabling sub-millisecond format sniffing on arbitrarily large single-member .gz files.
+std::optional<Inflated> inflate_prefix(std::span<const std::uint8_t> data,
+                                       std::size_t max_bytes);
+
 // Native raw RFC 1951 encoder; strategy values are 0 default, 1 filtered,
 // 2 Huffman-only, 3 RLE, 4 fixed. Output grows incrementally.
 std::vector<std::uint8_t> compress(std::span<const std::uint8_t> data,

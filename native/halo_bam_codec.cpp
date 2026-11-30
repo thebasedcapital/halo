@@ -1,10 +1,9 @@
 #include "halo_bam_codec.hpp"
 
+#include "halo_bio_common.hpp"
 #include "halo_checksum.hpp"
 #include "halo_deflate_replay.hpp"
 #include "halo_fastq_codec.hpp"
-#include "halo_lzma.hpp"
-#include "halo_zstd.hpp"
 
 #include <algorithm>
 #include <array>
@@ -27,8 +26,7 @@
 namespace halo::bam {
 namespace {
 
-using Bytes = std::vector<std::uint8_t>;
-using View = std::span<const std::uint8_t>;
+using namespace halo::bio_common;
 
 constexpr std::uint8_t kModeBamBlock = 0;
 constexpr std::uint8_t kModeBamGzip = 1;
@@ -48,169 +46,22 @@ constexpr std::size_t kMaxMultiBlocks = 8192U;
 constexpr std::size_t kMaxRefs = 1048576U;
 constexpr std::size_t kMaxTemplates = 65536U;
 constexpr std::size_t kMaxTagKeys = 65536U;
-constexpr std::size_t kZstdFastThreshold = 16U * 1024U;
 
-[[noreturn]] void fail(const char* msg) {
-    throw std::runtime_error(std::string("HBM1: ") + msg);
-}
+[[noreturn]] void fail(const char* msg) { halo::bio_common::fail("HBM1", msg); }
+void need(bool cond, const char* msg) { halo::bio_common::need(cond, "HBM1", msg); }
 
-void need(bool cond, const char* msg) {
-    if (!cond) fail(msg);
-}
-
-void put_u8(Bytes& out, std::uint8_t v) { out.push_back(v); }
-
-void put_u16le(Bytes& out, std::uint16_t v) {
-    out.push_back(static_cast<std::uint8_t>(v & 0xFFU));
-    out.push_back(static_cast<std::uint8_t>((v >> 8U) & 0xFFU));
-}
-
-void put_u32le(Bytes& out, std::uint32_t v) {
-    out.push_back(static_cast<std::uint8_t>(v & 0xFFU));
-    out.push_back(static_cast<std::uint8_t>((v >> 8U) & 0xFFU));
-    out.push_back(static_cast<std::uint8_t>((v >> 16U) & 0xFFU));
-    out.push_back(static_cast<std::uint8_t>((v >> 24U) & 0xFFU));
-}
-
-std::uint16_t rd_u16le(const std::uint8_t* p) noexcept {
-    return static_cast<std::uint16_t>(p[0]) | (static_cast<std::uint16_t>(p[1]) << 8U);
-}
-
-std::uint32_t rd_u32le(const std::uint8_t* p) noexcept {
-    return static_cast<std::uint32_t>(p[0]) |
-           (static_cast<std::uint32_t>(p[1]) << 8U) |
-           (static_cast<std::uint32_t>(p[2]) << 16U) |
-           (static_cast<std::uint32_t>(p[3]) << 24U);
-}
-
-std::int32_t rd_i32le(const std::uint8_t* p) noexcept {
-    return static_cast<std::int32_t>(rd_u32le(p));
-}
-
-void put_varint(Bytes& out, std::uint64_t v) {
-    do {
-        const std::uint8_t low = static_cast<std::uint8_t>(v & 0x7FU);
-        v >>= 7U;
-        out.push_back(static_cast<std::uint8_t>(low | (v ? 0x80U : 0U)));
-    } while (v != 0U);
-}
-
-std::uint64_t zigzag_enc(std::int64_t v) noexcept {
-    return (static_cast<std::uint64_t>(v) << 1U) ^ static_cast<std::uint64_t>(v >> 63);
-}
-
-std::int64_t zigzag_dec(std::uint64_t v) noexcept {
-    return static_cast<std::int64_t>((v >> 1U) ^ (~(v & 1U) + 1U));
-}
-
-struct Reader {
-    View data;
-    std::size_t pos = 0;
-
-    std::uint8_t u8() {
-        need(pos < data.size(), "truncated u8");
-        return data[pos++];
-    }
-
-    std::uint64_t varint(std::uint64_t limit = std::numeric_limits<std::uint64_t>::max()) {
-        std::uint64_t v = 0;
-        for (unsigned shift = 0; shift < 64; shift += 7) {
-            const std::uint8_t b = u8();
-            if (shift == 63 && (b & 0xFEU)) fail("varint overflow");
-            v |= static_cast<std::uint64_t>(b & 0x7FU) << shift;
-            if ((b & 0x80U) == 0U) {
-                need(v <= limit, "varint exceeds bound");
-                return v;
-            }
-        }
-        fail("unterminated varint");
-    }
-
-    View take(std::size_t n) {
-        need(n <= data.size() - pos, "truncated span");
-        const View s = data.subspan(pos, n);
-        pos += n;
-        return s;
-    }
-
-    void finish() const {
-        need(pos == data.size(), "trailing bytes in HBM1");
-    }
+struct Reader : BioReader {
+    Reader() noexcept : BioReader({}, 0, "HBM1") {}
+    Reader(View d, std::size_t p = 0) noexcept : BioReader(d, p, "HBM1") {}
+    void finish() const { BioReader::finish("trailing bytes in HBM1"); }
 };
 
 void write_blob(Bytes& out, View raw, bool try_lzma = false) {
-    if (raw.empty()) {
-        put_u8(out, 0U);
-        put_varint(out, 0U);
-        put_varint(out, 0U);
-        return;
-    }
-    halo::zstd::EncodeOptions opts{};
-    if (raw.size() <= kZstdFastThreshold) opts.level = 19;
-    else if (raw.size() <= 64U * 1024U) opts.level = 9;
-    else opts.level = 3;
-    Bytes best;
-    std::uint8_t best_tag = 0U;
-    std::size_t best_size = raw.size();
-    try {
-        Bytes z = halo::zstd::compress(raw, opts);
-        if (!z.empty() && z.size() < best_size) {
-            best = std::move(z);
-            best_tag = 1U;
-            best_size = best.size();
-        }
-    } catch (...) {
-    }
-    if (try_lzma && raw.size() >= 1024U && raw.size() <= 4ULL * 1024ULL * 1024ULL) {
-        try {
-            halo::lzma::Options lopts{};
-            lopts.dictionary_bytes = std::min<std::size_t>(4U * 1024U * 1024U, std::max<std::size_t>(65536U, raw.size()));
-            lopts.search_depth = 16U;
-            Bytes l = halo::lzma::encode(raw, lopts);
-            if (!l.empty() && l.size() + 16U < best_size) {
-                best = std::move(l);
-                best_tag = 2U;
-                best_size = best.size();
-            }
-        } catch (...) {
-        }
-    }
-    if (best_tag != 0U) {
-        put_u8(out, best_tag);
-        put_varint(out, raw.size());
-        put_varint(out, best.size());
-        out.insert(out.end(), best.begin(), best.end());
-    } else {
-        put_u8(out, 0U);
-        put_varint(out, raw.size());
-        put_varint(out, raw.size());
-        out.insert(out.end(), raw.begin(), raw.end());
-    }
+    compress_lane(out, raw, bam_lane_opts(try_lzma));
 }
 
 Bytes read_blob(Reader& r, std::size_t max_raw) {
-    const std::uint8_t tag = r.u8();
-    const std::size_t raw_len = static_cast<std::size_t>(r.varint(max_raw));
-    const std::size_t comp_len = static_cast<std::size_t>(r.varint(max_raw + 65536U));
-    const View comp = r.take(comp_len);
-    if (tag == 0U) {
-        need(comp_len == raw_len, "raw blob length mismatch");
-        return Bytes(comp.begin(), comp.end());
-    }
-    if (tag == 1U) {
-        Bytes dec = halo::zstd::decompress(comp);
-        need(dec.size() == raw_len, "zstd blob length mismatch");
-        return dec;
-    }
-    if (tag == 2U) {
-        halo::lzma::Limits lim{};
-        lim.output_bytes = raw_len;
-        lim.dictionary_bytes = 64U * 1024U * 1024U;
-        Bytes dec = halo::lzma::decode(comp, lim);
-        need(dec.size() == raw_len, "lzma blob length mismatch");
-        return dec;
-    }
-    fail("unknown blob compression tag");
+    return decompress_lane(r, max_raw, BlobHeaderStyle::AlwaysWriteCompLen);
 }
 
 void write_qual_smart(
@@ -273,139 +124,6 @@ Bytes read_qual_smart(
         }
     }
     return dec;
-}
-
-struct BitPacker {
-    Bytes bytes;
-    std::uint8_t cur = 0;
-    unsigned bit = 0;
-
-    void push(bool b) {
-        if (b) cur |= static_cast<std::uint8_t>(1U << bit);
-        if (++bit == 8U) {
-            bytes.push_back(cur);
-            cur = 0;
-            bit = 0;
-        }
-    }
-
-    void flush() {
-        if (bit > 0U) {
-            bytes.push_back(cur);
-            cur = 0;
-            bit = 0;
-        }
-    }
-};
-
-struct BitUnpacker {
-    View bytes;
-    std::size_t idx = 0;
-    unsigned bit = 0;
-
-    bool next() {
-        need(idx < bytes.size(), "truncated bit stream");
-        const bool b = ((bytes[idx] >> bit) & 1U) != 0U;
-        if (++bit == 8U) {
-            bit = 0;
-            ++idx;
-        }
-        return b;
-    }
-};
-
-struct LineSpan {
-    std::size_t off = 0;
-    std::size_t len = 0;
-    std::uint8_t eol = 0;  // 0 = LF, 1 = CRLF, 2 = NONE
-};
-
-bool next_line(View data, std::size_t& pos, LineSpan& out) noexcept {
-    if (pos >= data.size()) return false;
-    const std::size_t start = pos;
-    const void* nl = std::memchr(data.data() + pos, '\n', data.size() - pos);
-    if (!nl) {
-        out = {start, data.size() - start, 2U};
-        pos = data.size();
-        return true;
-    }
-    const std::size_t nl_pos = static_cast<std::size_t>(static_cast<const std::uint8_t*>(nl) - data.data());
-    if (nl_pos > start && data[nl_pos - 1U] == '\r') {
-        out = {start, nl_pos - 1U - start, 1U};
-    } else {
-        out = {start, nl_pos - start, 0U};
-    }
-    pos = nl_pos + 1U;
-    return true;
-}
-
-void append_eol(Bytes& out, std::uint8_t eol) {
-    if (eol == 0U) out.push_back('\n');
-    else if (eol == 1U) {
-        out.push_back('\r');
-        out.push_back('\n');
-    }
-}
-
-bool parse_i64_strict(std::string_view s, std::int64_t& out) noexcept {
-    if (s.empty() || s.size() > 21U) return false;
-    if (s.size() > 1U && s[0] == '0') return false;
-    if (s.size() > 2U && s[0] == '-' && s[1] == '0') return false;
-    std::int64_t v = 0;
-    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
-    if (ec != std::errc{} || ptr != s.data() + s.size()) return false;
-    out = v;
-    return true;
-}
-
-bool parse_u64_strict(std::string_view s, std::uint64_t& out) noexcept {
-    if (s.empty() || s.size() > 20U) return false;
-    if (s.size() > 1U && s[0] == '0') return false;
-    std::uint64_t v = 0;
-    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
-    if (ec != std::errc{} || ptr != s.data() + s.size()) return false;
-    out = v;
-    return true;
-}
-
-void append_i64_ascii(Bytes& out, std::int64_t v) {
-    char buf[32];
-    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), v);
-    if (ec == std::errc{}) out.insert(out.end(), buf, ptr);
-}
-
-void append_u64_ascii(Bytes& out, std::uint64_t v) {
-    char buf[32];
-    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), v);
-    if (ec == std::errc{}) out.insert(out.end(), buf, ptr);
-}
-
-bool chrom_matches(std::string_view a, std::string_view b) noexcept {
-    if (a == b) return true;
-    auto strip_chr = [](std::string_view s) noexcept {
-        if (s.size() > 3U && (s[0] == 'c' || s[0] == 'C') &&
-            (s[1] == 'h' || s[1] == 'H') && (s[2] == 'r' || s[2] == 'R')) {
-            return s.substr(3U);
-        }
-        return s;
-    };
-    return strip_chr(a) == strip_chr(b);
-}
-
-std::vector<std::string_view> split_tabs(std::string_view line) {
-    std::vector<std::string_view> cols;
-    cols.reserve(16U);
-    std::size_t cur = 0;
-    while (cur <= line.size()) {
-        const std::size_t tab = line.find('\t', cur);
-        if (tab == std::string_view::npos) {
-            cols.push_back(line.substr(cur));
-            break;
-        }
-        cols.push_back(line.substr(cur, tab - cur));
-        cur = tab + 1U;
-    }
-    return cols;
 }
 
 // --- Pure-Integer Sliding-Pileup Reference-Free Consensus (Zero External Ref) -
