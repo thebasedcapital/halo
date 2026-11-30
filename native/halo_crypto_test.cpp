@@ -31,6 +31,12 @@ const auto nist_plain=unhex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4
 auto nist_cipher=aes256_gcm_encrypt(nist_key,nist_plain,nist_aad,nist_nonce);
 check(nist_cipher,"522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f66276fc6ece0f4e1768cddf8853bb2d551b");
 if(aes256_gcm_decrypt(nist_key,nist_cipher,nist_aad,nist_nonce)!=nist_plain)throw std::runtime_error("NIST GCM AAD decrypt");
+for(std::size_t sz : {std::size_t(0),std::size_t(1),std::size_t(15),std::size_t(16),std::size_t(17),std::size_t(63),std::size_t(64),std::size_t(65),std::size_t(127),std::size_t(1024),std::size_t(65537)}) {
+    Bytes p(sz);for(std::size_t i=0;i<sz;++i)p[i]=static_cast<std::uint8_t>((i*131+17)&255);
+    Bytes a(sz%37);for(std::size_t i=0;i<a.size();++i)a[i]=static_cast<std::uint8_t>((i*53+9)&255);
+    auto ct=aes256_gcm_encrypt(nist_key,p,a,nist_nonce);
+    if(aes256_gcm_decrypt(nist_key,ct,a,nist_nonce)!=p)throw std::runtime_error("GCM multi-size roundtrip failed");
+}
 ed("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60","d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a","","e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
 ed("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb","3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c","72","92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00");
 ed("c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7","fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025","af82","6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a");
@@ -79,5 +85,11 @@ if(argc>1) {
     if(ed25519_private_pem(seed)!=private_pem||ed25519_public_pem(pub)!=public_pem||ed25519_parse_public_pem(public_pem)!=pub)throw std::runtime_error("OpenSSL PEM byte compatibility");
 }
 for(unsigned n=0;n<100;++n) { Bytes input(n);random_fill(input);if(base64_decode(base64_encode(input))!=input)throw std::runtime_error("base64 roundtrip"); }
-auto start=std::chrono::steady_clock::now();for(unsigned i=0;i<100;++i) { auto h=sha256(million);if(h[0]!=0xcd)throw std::runtime_error("hash"); }auto secs=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();std::cout<<"SHA256_MB_per_s "<<100/secs<<'\n';start=std::chrono::steady_clock::now();auto k=pbkdf2_sha256("password",bytes("salt"),200000,32);std::cout<<"PBKDF2_200000_ms "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<" first_byte "<<unsigned(k[0])<<'\n';std::cout<<"native crypto vectors passed\n";
+auto start=std::chrono::steady_clock::now();for(unsigned i=0;i<100;++i) { auto h=sha256(million);if(h[0]!=0xcd)throw std::runtime_error("hash"); }auto secs=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();std::cout<<"SHA256_MB_per_s "<<100/secs<<'\n';
+Bytes aes_buf(10*1000*1000,0x5a);
+start=std::chrono::steady_clock::now();auto aes_ct=aes256_gcm_encrypt(nist_key,aes_buf,nist_aad,nist_nonce);auto aes_enc_s=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+start=std::chrono::steady_clock::now();auto aes_pt=aes256_gcm_decrypt(nist_key,aes_ct,nist_aad,nist_nonce);auto aes_dec_s=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+if(aes_pt!=aes_buf)throw std::runtime_error("AES-GCM 10MB mismatch");
+std::cout<<"AES256_GCM_enc_MB_per_s "<<10.0/aes_enc_s<<" dec_MB_per_s "<<10.0/aes_dec_s<<'\n';
+start=std::chrono::steady_clock::now();auto k=pbkdf2_sha256("password",bytes("salt"),200000,32);std::cout<<"PBKDF2_200000_ms "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<" first_byte "<<unsigned(k[0])<<'\n';std::cout<<"native crypto vectors passed\n";
 } catch(const std::exception& e) { std::cerr<<e.what()<<'\n';return 1; } }

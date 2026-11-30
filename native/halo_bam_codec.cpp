@@ -38,13 +38,13 @@ constexpr std::uint8_t kModeSamIndexed = 4;
 constexpr std::uint8_t kModeSamGzip = 5;
 
 constexpr std::uint64_t kMaxRawBytes = 512ULL * 1024ULL * 1024ULL;
-constexpr std::uint64_t kMaxStreamRawBytes = 4ULL * 1024ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kMaxStreamRawBytes = 16ULL * 1024ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMaxReads = 64ULL * 1024ULL * 1024ULL;
-constexpr std::size_t kMaxGzipMembers = 262144U;
-constexpr std::size_t kMaxGzipRecipesBytes = 128ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxGzipMembers = 524288U;
+constexpr std::size_t kMaxGzipRecipesBytes = 256ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kIndexedBlockTargetBytes = 8ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kIndexedMinRawBytes = 16ULL * 1024ULL;
-constexpr std::size_t kMaxMultiBlocks = 4096U;
+constexpr std::size_t kMaxMultiBlocks = 8192U;
 constexpr std::size_t kMaxRefs = 1048576U;
 constexpr std::size_t kMaxTemplates = 65536U;
 constexpr std::size_t kMaxTagKeys = 65536U;
@@ -147,7 +147,7 @@ void write_blob(Bytes& out, View raw, bool try_lzma = false) {
     }
     halo::zstd::EncodeOptions opts{};
     if (raw.size() <= kZstdFastThreshold) opts.level = 19;
-    else if (raw.size() <= 2U * 1024U * 1024U) opts.level = 9;
+    else if (raw.size() <= 64U * 1024U) opts.level = 9;
     else opts.level = 3;
     Bytes best;
     std::uint8_t best_tag = 0U;
@@ -2393,41 +2393,72 @@ Bytes encode_gzip_bam_or_sam(View raw, EncodeStats* stats) {
 
     const auto bgzf_spans = scan_bgzf_members(raw);
     if (bgzf_spans.size() >= 2U) {
-        // Parallel BGZF member analysis across all CPU cores!
+        // Probe member 0 (header) and member 1 (first data block) to discover exact Mode-1
+        // params, then set skip_mode1_grid=true so members 2..nm-1 never burn 3,150 trials!
         const std::size_t nm = bgzf_spans.size();
         members.resize(nm);
         std::vector<Bytes> inf_parts(nm);
         std::vector<std::exception_ptr> errs(nm, nullptr);
-        const std::size_t hw = std::max<std::size_t>(1U, std::thread::hardware_concurrency());
-        const std::size_t nthreads = std::min<std::size_t>({nm, hw, 32U});
-        std::vector<std::thread> pool;
-        pool.reserve(nthreads);
-        for (std::size_t t = 0; t < nthreads; ++t) {
-            pool.emplace_back([&, t]() {
-                for (std::size_t i = t; i < nm; i += nthreads) {
-                    try {
-                        const auto& sp = bgzf_spans[i];
-                        auto a = halo::deflate_replay::analyze(
-                            raw.subspan(sp.deflate_off, sp.deflate_len),
-                            256U * 1024U,
-                            256U * 1024U);
-                        if (!a || a->consumed != sp.deflate_len || a->recipe.empty()) {
-                            fail("BGZF deflate replay analysis failed");
-                        }
-                        const std::uint32_t crc_exp = rd_u32le(raw.data() + sp.trailer_off);
-                        const std::uint32_t isz_exp = rd_u32le(raw.data() + sp.trailer_off + 4U);
-                        need(halo::crc32(a->inflated.data(), a->inflated.size()) == crc_exp &&
-                             static_cast<std::uint32_t>(a->inflated.size()) == isz_exp,
-                             "BGZF CRC32/ISIZE mismatch");
-                        members[i] = {sp.deflate_off, sp.deflate_len, a->inflated.size(), std::move(a->recipe)};
-                        inf_parts[i] = std::move(a->inflated);
-                    } catch (...) {
-                        errs[i] = std::current_exception();
-                    }
-                }
-            });
+        halo::deflate_replay::AnalyzeHint bgzf_hint{};
+        bgzf_hint.fast_predictive = true;
+        const std::size_t probe_n = std::min<std::size_t>(nm, 2U);
+        for (std::size_t pi = 0; pi < probe_n; ++pi) {
+            const auto& sp = bgzf_spans[pi];
+            auto ap = halo::deflate_replay::analyze(
+                raw.subspan(sp.deflate_off, sp.deflate_len),
+                256U * 1024U,
+                256U * 1024U,
+                &bgzf_hint);
+            if (!ap || ap->consumed != sp.deflate_len || ap->recipe.empty()) {
+                fail("BGZF deflate replay analysis failed");
+            }
+            const std::uint32_t crc_exp = rd_u32le(raw.data() + sp.trailer_off);
+            const std::uint32_t isz_exp = rd_u32le(raw.data() + sp.trailer_off + 4U);
+            need(halo::crc32(ap->inflated.data(), ap->inflated.size()) == crc_exp &&
+                 static_cast<std::uint32_t>(ap->inflated.size()) == isz_exp,
+                 "BGZF CRC32/ISIZE mismatch");
+            if (ap->recipe.size() == 3U && ap->recipe[0] == 1U) {
+                bgzf_hint.has_mode1 = true;
+                bgzf_hint.mode1_a = ap->recipe[1];
+                bgzf_hint.mode1_b = ap->recipe[2];
+            }
+            members[pi] = {sp.deflate_off, sp.deflate_len, ap->inflated.size(), std::move(ap->recipe)};
+            inf_parts[pi] = std::move(ap->inflated);
         }
-        for (auto& th : pool) th.join();
+        bgzf_hint.skip_mode1_grid = true;
+        if (nm > probe_n) {
+            const std::size_t hw = std::max<std::size_t>(1U, std::thread::hardware_concurrency());
+            const std::size_t nthreads = std::min<std::size_t>({nm - probe_n, hw, 32U});
+            std::vector<std::thread> pool;
+            pool.reserve(nthreads);
+            for (std::size_t t = 0; t < nthreads; ++t) {
+                pool.emplace_back([&, t]() {
+                    for (std::size_t i = probe_n + t; i < nm; i += nthreads) {
+                        try {
+                            const auto& sp = bgzf_spans[i];
+                            auto a = halo::deflate_replay::analyze(
+                                raw.subspan(sp.deflate_off, sp.deflate_len),
+                                256U * 1024U,
+                                256U * 1024U,
+                                &bgzf_hint);
+                            if (!a || a->consumed != sp.deflate_len || a->recipe.empty()) {
+                                fail("BGZF deflate replay analysis failed");
+                            }
+                            const std::uint32_t crc_exp = rd_u32le(raw.data() + sp.trailer_off);
+                            const std::uint32_t isz_exp = rd_u32le(raw.data() + sp.trailer_off + 4U);
+                            need(halo::crc32(a->inflated.data(), a->inflated.size()) == crc_exp &&
+                                 static_cast<std::uint32_t>(a->inflated.size()) == isz_exp,
+                                 "BGZF CRC32/ISIZE mismatch");
+                            members[i] = {sp.deflate_off, sp.deflate_len, a->inflated.size(), std::move(a->recipe)};
+                            inf_parts[i] = std::move(a->inflated);
+                        } catch (...) {
+                            errs[i] = std::current_exception();
+                        }
+                    }
+                });
+            }
+            for (auto& th : pool) th.join();
+        }
         std::size_t total_inf = 0;
         for (std::size_t i = 0; i < nm; ++i) {
             if (errs[i]) std::rethrow_exception(errs[i]);
@@ -2448,7 +2479,7 @@ Bytes encode_gzip_bam_or_sam(View raw, EncodeStats* stats) {
             if (!h) break;
             const std::size_t room = raw.size() - *h;
             const std::size_t inf_budget = std::min<std::size_t>(512U * 1024U * 1024U, kMaxStreamRawBytes - inflated_all.size());
-            const std::size_t rec_budget = std::min<std::size_t>(8U * 1024U * 1024U, kMaxGzipRecipesBytes - recipe_total);
+            const std::size_t rec_budget = kMaxGzipRecipesBytes - recipe_total;
             auto a = halo::deflate_replay::analyze(raw.subspan(*h, room), inf_budget, rec_budget);
             if (!a || a->consumed == 0U || a->consumed > room || a->recipe.empty()) fail("deflate replay analysis failed");
             const std::size_t trailer_pos = *h + a->consumed;
@@ -3052,6 +3083,24 @@ BamQueryResult query_bam_payload(View payload, const BamQuery& query) {
     res.index.raw_bytes = dec.size();
     if (!res.index.is_bam) {
         filter_decoded_sam_lines(dec, query, max_rows, res);
+    } else if (dec.size() >= 12U && std::memcmp(dec.data(), "BAM\x01", 4U) == 0) {
+        const BamHeaderInfo hdr = parse_bam_header(dec);
+        res.index.references = hdr.ref_names;
+        if (query.include_header && hdr.header_end >= 8U) {
+            const std::uint32_t l_text = rd_u32le(dec.data() + 4U);
+            if (8U + static_cast<std::uint64_t>(l_text) <= hdr.header_end) {
+                const View txt(dec.data() + 8U, l_text);
+                std::size_t hp = 0;
+                while (hp < txt.size()) {
+                    LineSpan ls{};
+                    if (!next_line(txt, hp, ls)) break;
+                    res.header_lines.emplace_back(reinterpret_cast<const char*>(txt.data() + ls.off), ls.len);
+                }
+            }
+        }
+        if (hdr.header_end < dec.size()) {
+            filter_decoded_bam_records(View(dec).subspan(hdr.header_end), hdr.ref_names, query, max_rows, res);
+        }
     }
     return res;
 }

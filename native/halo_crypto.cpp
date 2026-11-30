@@ -12,7 +12,9 @@
 #endif
 #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
 #include <immintrin.h>
+#include <wmmintrin.h>
 #define HALO_X86_SHA256 1
+#define HALO_X86_AES_GCM 1
 #endif
 
 namespace halo::crypto {
@@ -282,11 +284,208 @@ Bytes gcm_ctr(const Aes256& aes,Block counter,std::span<const std::uint8_t> x) {
         auto stream=aes.encrypt(counter);for(std::size_t j=0;j<std::min(std::size_t(16),x.size()-pos);++j)out[pos+j]=x[pos+j]^stream[j];
     }return out;
 }
+#if defined(HALO_X86_AES_GCM)
+bool aes_gcm_has_hw() {
+    static const bool supported =
+        __builtin_cpu_supports("aes") &&
+        __builtin_cpu_supports("pclmul") &&
+        __builtin_cpu_supports("sse4.1") &&
+        __builtin_cpu_supports("ssse3");
+    return supported;
+}
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+inline __m128i aes256_expand_step1(__m128i temp1, __m128i temp2) {
+    temp2 = _mm_shuffle_epi32(temp2, 0xff);
+    __m128i temp4 = _mm_slli_si128(temp1, 0x4);
+    temp1 = _mm_xor_si128(temp1, temp4);
+    temp4 = _mm_slli_si128(temp4, 0x4);
+    temp1 = _mm_xor_si128(temp1, temp4);
+    temp4 = _mm_slli_si128(temp4, 0x4);
+    temp1 = _mm_xor_si128(temp1, temp4);
+    return _mm_xor_si128(temp1, temp2);
+}
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+inline __m128i aes256_expand_step2(__m128i temp1, __m128i temp3) {
+    __m128i temp4 = _mm_aeskeygenassist_si128(temp1, 0x0);
+    __m128i temp2 = _mm_shuffle_epi32(temp4, 0xaa);
+    temp4 = _mm_slli_si128(temp3, 0x4);
+    temp3 = _mm_xor_si128(temp3, temp4);
+    temp4 = _mm_slli_si128(temp4, 0x4);
+    temp3 = _mm_xor_si128(temp3, temp4);
+    temp4 = _mm_slli_si128(temp4, 0x4);
+    temp3 = _mm_xor_si128(temp3, temp4);
+    return _mm_xor_si128(temp3, temp2);
+}
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+void aes256_expand_hw(std::span<const std::uint8_t> key, __m128i rk[15]) {
+    __m128i t1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(key.data()));
+    __m128i t3 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(key.data() + 16));
+    rk[0] = t1; rk[1] = t3;
+    t1 = aes256_expand_step1(t1, _mm_aeskeygenassist_si128(t3, 0x01)); rk[2] = t1;
+    t3 = aes256_expand_step2(t1, t3); rk[3] = t3;
+    t1 = aes256_expand_step1(t1, _mm_aeskeygenassist_si128(t3, 0x02)); rk[4] = t1;
+    t3 = aes256_expand_step2(t1, t3); rk[5] = t3;
+    t1 = aes256_expand_step1(t1, _mm_aeskeygenassist_si128(t3, 0x04)); rk[6] = t1;
+    t3 = aes256_expand_step2(t1, t3); rk[7] = t3;
+    t1 = aes256_expand_step1(t1, _mm_aeskeygenassist_si128(t3, 0x08)); rk[8] = t1;
+    t3 = aes256_expand_step2(t1, t3); rk[9] = t3;
+    t1 = aes256_expand_step1(t1, _mm_aeskeygenassist_si128(t3, 0x10)); rk[10] = t1;
+    t3 = aes256_expand_step2(t1, t3); rk[11] = t3;
+    t1 = aes256_expand_step1(t1, _mm_aeskeygenassist_si128(t3, 0x20)); rk[12] = t1;
+    t3 = aes256_expand_step2(t1, t3); rk[13] = t3;
+    t1 = aes256_expand_step1(t1, _mm_aeskeygenassist_si128(t3, 0x40)); rk[14] = t1;
+}
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+inline __m128i aes256_enc_block_hw(const __m128i rk[15], __m128i x) {
+    x = _mm_xor_si128(x, rk[0]);
+    for (int r = 1; r < 14; ++r) x = _mm_aesenc_si128(x, rk[r]);
+    return _mm_aesenclast_si128(x, rk[14]);
+}
+// Intel GCM Whitepaper Rev 2.02 Algorithm 5 (reflected GF(2^128) multiply).
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+inline __m128i ghash_mul_hw(__m128i a, __m128i b) {
+    __m128i tmp3 = _mm_clmulepi64_si128(a, b, 0x00);
+    __m128i tmp4 = _mm_clmulepi64_si128(a, b, 0x10);
+    __m128i tmp5 = _mm_clmulepi64_si128(a, b, 0x01);
+    __m128i tmp6 = _mm_clmulepi64_si128(a, b, 0x11);
+    tmp4 = _mm_xor_si128(tmp4, tmp5);
+    tmp5 = _mm_slli_si128(tmp4, 8);
+    tmp4 = _mm_srli_si128(tmp4, 8);
+    tmp3 = _mm_xor_si128(tmp3, tmp5);
+    tmp6 = _mm_xor_si128(tmp6, tmp4);
+    __m128i tmp7 = _mm_srli_epi32(tmp3, 31);
+    __m128i tmp8 = _mm_srli_epi32(tmp6, 31);
+    tmp3 = _mm_slli_epi32(tmp3, 1);
+    tmp6 = _mm_slli_epi32(tmp6, 1);
+    __m128i tmp9 = _mm_srli_si128(tmp7, 12);
+    tmp8 = _mm_slli_si128(tmp8, 4);
+    tmp7 = _mm_slli_si128(tmp7, 4);
+    tmp3 = _mm_or_si128(tmp3, tmp7);
+    tmp6 = _mm_or_si128(tmp6, tmp8);
+    tmp6 = _mm_or_si128(tmp6, tmp9);
+    tmp7 = _mm_slli_epi32(tmp3, 31);
+    tmp8 = _mm_slli_epi32(tmp3, 30);
+    tmp9 = _mm_slli_epi32(tmp3, 25);
+    tmp7 = _mm_xor_si128(tmp7, tmp8);
+    tmp7 = _mm_xor_si128(tmp7, tmp9);
+    tmp8 = _mm_srli_si128(tmp7, 4);
+    tmp7 = _mm_slli_si128(tmp7, 12);
+    tmp3 = _mm_xor_si128(tmp3, tmp7);
+    __m128i tmp2 = _mm_srli_epi32(tmp3, 1);
+    tmp4 = _mm_srli_epi32(tmp3, 2);
+    tmp5 = _mm_srli_epi32(tmp3, 7);
+    tmp2 = _mm_xor_si128(tmp2, tmp4);
+    tmp2 = _mm_xor_si128(tmp2, tmp5);
+    tmp2 = _mm_xor_si128(tmp2, tmp8);
+    tmp3 = _mm_xor_si128(tmp3, tmp2);
+    return _mm_xor_si128(tmp6, tmp3);
+}
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+void ghash_update_hw(__m128i& y, __m128i h, std::span<const std::uint8_t> x, __m128i bswap) {
+    std::size_t pos = 0;
+    for (; pos + 16 <= x.size(); pos += 16) {
+        __m128i blk = _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(x.data() + pos)), bswap);
+        y = ghash_mul_hw(_mm_xor_si128(y, blk), h);
+    }
+    if (pos < x.size()) {
+        alignas(16) std::uint8_t tail[16]{};
+        std::memcpy(tail, x.data() + pos, x.size() - pos);
+        __m128i blk = _mm_shuffle_epi8(_mm_load_si128(reinterpret_cast<const __m128i*>(tail)), bswap);
+        y = ghash_mul_hw(_mm_xor_si128(y, blk), h);
+    }
+}
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+void gcm_ctr_hw(const __m128i rk[15], const Block& j0, std::span<const std::uint8_t> src, std::uint8_t* dst) {
+    const __m128i bswap32 = _mm_setr_epi8(0,1,2,3,4,5,6,7,8,9,10,11,15,14,13,12);
+    const __m128i one = _mm_set_epi32(1, 0, 0, 0);
+    __m128i ctr = _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(j0.data())), bswap32);
+    std::size_t pos = 0;
+    for (; pos + 64 <= src.size(); pos += 64) {
+        ctr = _mm_add_epi32(ctr, one); __m128i c0 = _mm_shuffle_epi8(ctr, bswap32);
+        ctr = _mm_add_epi32(ctr, one); __m128i c1 = _mm_shuffle_epi8(ctr, bswap32);
+        ctr = _mm_add_epi32(ctr, one); __m128i c2 = _mm_shuffle_epi8(ctr, bswap32);
+        ctr = _mm_add_epi32(ctr, one); __m128i c3 = _mm_shuffle_epi8(ctr, bswap32);
+        c0 = _mm_xor_si128(c0, rk[0]); c1 = _mm_xor_si128(c1, rk[0]);
+        c2 = _mm_xor_si128(c2, rk[0]); c3 = _mm_xor_si128(c3, rk[0]);
+        for (int r = 1; r < 14; ++r) {
+            c0 = _mm_aesenc_si128(c0, rk[r]); c1 = _mm_aesenc_si128(c1, rk[r]);
+            c2 = _mm_aesenc_si128(c2, rk[r]); c3 = _mm_aesenc_si128(c3, rk[r]);
+        }
+        c0 = _mm_aesenclast_si128(c0, rk[14]); c1 = _mm_aesenclast_si128(c1, rk[14]);
+        c2 = _mm_aesenclast_si128(c2, rk[14]); c3 = _mm_aesenclast_si128(c3, rk[14]);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + pos),      _mm_xor_si128(c0, _mm_loadu_si128(reinterpret_cast<const __m128i*>(src.data() + pos))));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + pos + 16), _mm_xor_si128(c1, _mm_loadu_si128(reinterpret_cast<const __m128i*>(src.data() + pos + 16))));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + pos + 32), _mm_xor_si128(c2, _mm_loadu_si128(reinterpret_cast<const __m128i*>(src.data() + pos + 32))));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + pos + 48), _mm_xor_si128(c3, _mm_loadu_si128(reinterpret_cast<const __m128i*>(src.data() + pos + 48))));
+    }
+    for (; pos + 16 <= src.size(); pos += 16) {
+        ctr = _mm_add_epi32(ctr, one);
+        __m128i s = aes256_enc_block_hw(rk, _mm_shuffle_epi8(ctr, bswap32));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + pos), _mm_xor_si128(s, _mm_loadu_si128(reinterpret_cast<const __m128i*>(src.data() + pos))));
+    }
+    if (pos < src.size()) {
+        ctr = _mm_add_epi32(ctr, one);
+        alignas(16) std::uint8_t ks[16];
+        _mm_store_si128(reinterpret_cast<__m128i*>(ks), aes256_enc_block_hw(rk, _mm_shuffle_epi8(ctr, bswap32)));
+        for (std::size_t j = 0; j < src.size() - pos; ++j) dst[pos + j] = src[pos + j] ^ ks[j];
+    }
+}
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+Block gcm_tag_hw(const __m128i rk[15], const Block& j0, std::span<const std::uint8_t> aad, std::span<const std::uint8_t> ciphertext) {
+    const __m128i bswap = _mm_setr_epi8(15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0);
+    __m128i h = _mm_shuffle_epi8(aes256_enc_block_hw(rk, _mm_setzero_si128()), bswap);
+    __m128i y = _mm_setzero_si128();
+    ghash_update_hw(y, h, aad, bswap);
+    ghash_update_hw(y, h, ciphertext, bswap);
+    alignas(16) std::uint8_t lengths[16];
+    store_be(lengths, std::uint64_t(aad.size()) * 8);
+    store_be(lengths + 8, std::uint64_t(ciphertext.size()) * 8);
+    __m128i len_blk = _mm_shuffle_epi8(_mm_load_si128(reinterpret_cast<const __m128i*>(lengths)), bswap);
+    y = ghash_mul_hw(_mm_xor_si128(y, len_blk), h);
+    __m128i mask = aes256_enc_block_hw(rk, _mm_loadu_si128(reinterpret_cast<const __m128i*>(j0.data())));
+    __m128i out_v = _mm_xor_si128(_mm_shuffle_epi8(y, bswap), mask);
+    Block tag{};
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(tag.data()), out_v);
+    return tag;
+}
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+Bytes aes256_gcm_encrypt_hw(std::span<const std::uint8_t> key, std::span<const std::uint8_t> payload, std::span<const std::uint8_t> aad, std::span<const std::uint8_t> nonce) {
+    if (key.size() != 32) throw std::runtime_error("AES-256 key must be 32 bytes");
+    auto j0 = initial_counter(nonce, payload.size());
+    __m128i rk[15];
+    aes256_expand_hw(key, rk);
+    Bytes out(payload.size() + 16);
+    gcm_ctr_hw(rk, j0, payload, out.data());
+    auto tag = gcm_tag_hw(rk, j0, aad, std::span<const std::uint8_t>(out.data(), payload.size()));
+    std::memcpy(out.data() + payload.size(), tag.data(), 16);
+    return out;
+}
+__attribute__((target("aes,pclmul,sse4.1,ssse3")))
+Bytes aes256_gcm_decrypt_hw(std::span<const std::uint8_t> key, std::span<const std::uint8_t> ciphertext, std::span<const std::uint8_t> aad, std::span<const std::uint8_t> nonce) {
+    if (ciphertext.size() < 16) throw std::runtime_error("AES-GCM ciphertext missing tag");
+    if (key.size() != 32) throw std::runtime_error("AES-256 key must be 32 bytes");
+    auto body = ciphertext.first(ciphertext.size() - 16);
+    auto j0 = initial_counter(nonce, body.size());
+    __m128i rk[15];
+    aes256_expand_hw(key, rk);
+    auto tag = gcm_tag_hw(rk, j0, aad, body);
+    if (!equal(tag, ciphertext.last(16))) throw std::runtime_error("AES-GCM authentication failed");
+    Bytes out(body.size());
+    gcm_ctr_hw(rk, j0, body, out.data());
+    return out;
+}
+#endif
 }
 Bytes aes256_gcm_encrypt(std::span<const std::uint8_t> key,std::span<const std::uint8_t> payload,std::span<const std::uint8_t> aad,std::span<const std::uint8_t> nonce) {
+#if defined(HALO_X86_AES_GCM) && !defined(HALO_CRYPTO_SCALAR_AES)
+    if (aes_gcm_has_hw()) return aes256_gcm_encrypt_hw(key, payload, aad, nonce);
+#endif
     Aes256 aes(key);auto j0=initial_counter(nonce,payload.size());auto out=gcm_ctr(aes,j0,payload);auto tag=gcm_tag(aes,j0,aad,out);out.insert(out.end(),tag.begin(),tag.end());return out;
 }
 Bytes aes256_gcm_decrypt(std::span<const std::uint8_t> key,std::span<const std::uint8_t> ciphertext,std::span<const std::uint8_t> aad,std::span<const std::uint8_t> nonce) {
+#if defined(HALO_X86_AES_GCM) && !defined(HALO_CRYPTO_SCALAR_AES)
+    if (aes_gcm_has_hw()) return aes256_gcm_decrypt_hw(key, ciphertext, aad, nonce);
+#endif
     if(ciphertext.size()<16)throw std::runtime_error("AES-GCM ciphertext missing tag");
     Aes256 aes(key);auto body=ciphertext.first(ciphertext.size()-16);auto j0=initial_counter(nonce,body.size());auto tag=gcm_tag(aes,j0,aad,body);
     if(!equal(tag,ciphertext.last(16)))throw std::runtime_error("AES-GCM authentication failed");

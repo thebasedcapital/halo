@@ -4,7 +4,12 @@
 #include <array>
 #include <bit>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+#include <immintrin.h>
+#define HALO_X86_GF256 1
+#endif
 #include <limits>
 #include <set>
 #include <sstream>
@@ -357,19 +362,115 @@ std::array<std::uint8_t, 256> make_gf256_mul_lut(std::uint8_t coeff) {
     return lut;
 }
 
+#if defined(HALO_X86_GF256)
+bool gf256_has_avx2() {
+    static const bool supported = __builtin_cpu_supports("avx2");
+    return supported;
+}
+bool gf256_has_ssse3() {
+    static const bool supported = __builtin_cpu_supports("ssse3");
+    return supported;
+}
+__attribute__((target("avx2")))
+void xor_bytes_avx2(std::uint8_t* dst, const std::uint8_t* src, std::size_t n) {
+    std::size_t i = 0;
+    for (; i + 32 <= n; i += 32) {
+        const __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + i));
+        const __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + i));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), _mm256_xor_si256(a, b));
+    }
+    for (; i < n; ++i) dst[i] ^= src[i];
+}
+__attribute__((target("avx2")))
+void xor_scaled_avx2(std::uint8_t* dst, const std::uint8_t* src, std::size_t n,
+                     const std::uint8_t lo16[16], const std::uint8_t hi16[16]) {
+    const __m128i lo128 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(lo16));
+    const __m128i hi128 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(hi16));
+    const __m256i lo_tbl = _mm256_broadcastsi128_si256(lo128);
+    const __m256i hi_tbl = _mm256_broadcastsi128_si256(hi128);
+    const __m256i mask = _mm256_set1_epi8(0x0f);
+    std::size_t i = 0;
+    for (; i + 32 <= n; i += 32) {
+        const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + i));
+        const __m256i d = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + i));
+        const __m256i vlo = _mm256_and_si256(v, mask);
+        const __m256i vhi = _mm256_and_si256(_mm256_srli_epi16(v, 4), mask);
+        const __m256i prod = _mm256_xor_si256(_mm256_shuffle_epi8(lo_tbl, vlo),
+                                              _mm256_shuffle_epi8(hi_tbl, vhi));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), _mm256_xor_si256(d, prod));
+    }
+    const __m128i mask128 = _mm_set1_epi8(0x0f);
+    for (; i + 16 <= n; i += 16) {
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
+        const __m128i d = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + i));
+        const __m128i vlo = _mm_and_si128(v, mask128);
+        const __m128i vhi = _mm_and_si128(_mm_srli_epi16(v, 4), mask128);
+        const __m128i prod = _mm_xor_si128(_mm_shuffle_epi8(lo128, vlo),
+                                           _mm_shuffle_epi8(hi128, vhi));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), _mm_xor_si128(d, prod));
+    }
+    for (; i < n; ++i) dst[i] ^= static_cast<std::uint8_t>(lo16[src[i] & 0x0f] ^ hi16[src[i] >> 4]);
+}
+__attribute__((target("ssse3")))
+void xor_scaled_ssse3(std::uint8_t* dst, const std::uint8_t* src, std::size_t n,
+                      const std::uint8_t lo16[16], const std::uint8_t hi16[16]) {
+    const __m128i lo_tbl = _mm_loadu_si128(reinterpret_cast<const __m128i*>(lo16));
+    const __m128i hi_tbl = _mm_loadu_si128(reinterpret_cast<const __m128i*>(hi16));
+    const __m128i mask = _mm_set1_epi8(0x0f);
+    std::size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
+        const __m128i d = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + i));
+        const __m128i vlo = _mm_and_si128(v, mask);
+        const __m128i vhi = _mm_and_si128(_mm_srli_epi16(v, 4), mask);
+        const __m128i prod = _mm_xor_si128(_mm_shuffle_epi8(lo_tbl, vlo),
+                                           _mm_shuffle_epi8(hi_tbl, vhi));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), _mm_xor_si128(d, prod));
+    }
+    for (; i < n; ++i) dst[i] ^= static_cast<std::uint8_t>(lo16[src[i] & 0x0f] ^ hi16[src[i] >> 4]);
+}
+#endif
+
+void xor_scaled_raw(std::uint8_t* dst, const std::uint8_t* src, std::size_t n, std::uint8_t coeff) {
+    if (coeff == 0 || n == 0) return;
+    if (coeff == 1) {
+#if defined(HALO_X86_GF256)
+        if (n >= 32 && gf256_has_avx2()) { xor_bytes_avx2(dst, src, n); return; }
+#endif
+        std::size_t i = 0;
+        for (; i + 8 <= n; i += 8) {
+            std::uint64_t a = 0, b = 0;
+            std::memcpy(&a, dst + i, 8);
+            std::memcpy(&b, src + i, 8);
+            a ^= b;
+            std::memcpy(dst + i, &a, 8);
+        }
+        for (; i < n; ++i) dst[i] ^= src[i];
+        return;
+    }
+#if defined(HALO_X86_GF256)
+    if (n >= 16 && (gf256_has_avx2() || gf256_has_ssse3())) {
+        alignas(16) std::uint8_t lo16[16];
+        alignas(16) std::uint8_t hi16[16];
+        for (unsigned k = 0; k < 16; ++k) {
+            lo16[k] = gf256_mul(coeff, static_cast<std::uint8_t>(k));
+            hi16[k] = gf256_mul(coeff, static_cast<std::uint8_t>(k << 4));
+        }
+        if (n >= 32 && gf256_has_avx2()) { xor_scaled_avx2(dst, src, n, lo16, hi16); return; }
+        xor_scaled_ssse3(dst, src, n, lo16, hi16);
+        return;
+    }
+#endif
+    const auto lut = make_gf256_mul_lut(coeff);
+    for (std::size_t i = 0; i < n; ++i) dst[i] ^= lut[src[i]];
+}
+
 void xor_scaled_into(
     std::vector<std::uint8_t>& dst,
     const std::vector<std::uint8_t>& src,
     std::uint8_t coeff
 ) {
-    if (coeff == 0) return;
-    const std::size_t n = std::min(dst.size(), src.size());
-    if (coeff == 1) {
-        for (std::size_t i = 0; i < n; ++i) dst[i] ^= src[i];
-        return;
-    }
-    const auto lut = make_gf256_mul_lut(coeff);
-    for (std::size_t i = 0; i < n; ++i) dst[i] ^= lut[src[i]];
+    xor_scaled_raw(dst.data(), src.data(), std::min(dst.size(), src.size()), coeff);
 }
 
 inline std::uint64_t fuse_murmur64(std::uint64_t h) {

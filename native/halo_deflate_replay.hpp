@@ -30,11 +30,22 @@ std::vector<std::uint8_t> compress(std::span<const std::uint8_t> data,
                                  unsigned mem_level = 8, unsigned strategy = 0,
                                  std::span<const std::uint8_t> dictionary = {});
 
+// Optional cross-member hint for multi-member BGZF streams (.bam, .vcf.gz, .gtf.gz, .fastq.gz).
+// Preserves 100% identical recipe wire formats (modes 1/2/3).
+struct AnalyzeHint {
+    bool has_mode1 = false;
+    std::uint8_t mode1_a = 0;
+    std::uint8_t mode1_b = 0;
+    bool skip_mode1_grid = false;
+    bool fast_predictive = false;
+};
+
 // Raw RFC 1951 stream, ending at its final block (trailing bytes are ignored).
 // Both sizes and all internal allocations are capped at 256 MiB. Parameter
 // search has a deterministic work budget; unsupported streams return nullopt.
 std::optional<Analysis> analyze(std::span<const std::uint8_t> data,
-                              std::size_t max_inflated, std::size_t max_recipe);
+                              std::size_t max_inflated, std::size_t max_recipe,
+                              const AnalyzeHint* hint = nullptr);
 
 // Recipes are versioned: mode 1 records native encoder parameters, mode 2
 // replays structure, and mode 3 entropy-codes corrections to native token/tree

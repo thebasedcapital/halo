@@ -6163,18 +6163,35 @@ void hatch_archive(const fs::path& archive, const fs::path& destination, const s
         truncate_archive(archive, new_size);
     }
 
-    // Every byte is out: prove it before reporting success.
+    // Every byte is out: prove it before reporting success (streaming 1 MiB SHA-256 to avoid RAM slurp).
     halo::json logical_files = halo::json::array();
+    std::vector<std::uint8_t> hash_buf(1024U * 1024U);
     for (const auto& file : files) {
         const auto target = target_path(destination, file.value("path", ""));
         std::ifstream in(target, std::ios::binary);
-        const std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        const auto digest = sha256_hex(data);
-        if (data.size() != file.value("size", 0ULL)) throw std::runtime_error("size mismatch after in-place unpack: " + target.string() + " (journal kept)");
+        if (!in) throw std::runtime_error("unable to reopen unpacked file: " + target.string() + " (journal kept)");
+        halo::crypto::Sha256 hasher;
+        std::uint64_t file_bytes = 0;
+        while (in) {
+            in.read(reinterpret_cast<char*>(hash_buf.data()), static_cast<std::streamsize>(hash_buf.size()));
+            const auto got = static_cast<std::size_t>(in.gcount());
+            if (got > 0U) {
+                hasher.update(hash_buf.data(), got);
+                file_bytes += got;
+            }
+        }
+        const auto raw_digest = hasher.finish();
+        static constexpr char kHex[] = "0123456789abcdef";
+        std::string digest(64U, '0');
+        for (std::size_t hi = 0; hi < 32U; ++hi) {
+            digest[hi * 2U] = kHex[raw_digest[hi] >> 4U];
+            digest[hi * 2U + 1U] = kHex[raw_digest[hi] & 15U];
+        }
+        if (file_bytes != file.value("size", 0ULL)) throw std::runtime_error("size mismatch after in-place unpack: " + target.string() + " (journal kept)");
         if (file.contains("sha256") && file["sha256"].is_string() && file["sha256"].get<std::string>() != digest) {
             throw std::runtime_error("hash mismatch after in-place unpack: " + target.string() + " (journal kept)");
         }
-        logical_files.push_back({{"path", file.at("path")}, {"size", data.size()}, {"sha256", digest}});
+        logical_files.push_back({{"path", file.at("path")}, {"size", file_bytes}, {"sha256", digest}});
     }
     const auto computed_root = logical_root(logical_files, manifest.value("directories", halo::json::array()));
     const auto integrity = metadata.value("integrity", halo::json::object());
@@ -6584,10 +6601,12 @@ halo::json bio_query_archive(
     const std::string want_path = args.value("path", std::string());
     const std::string region_spec = args.value("region", std::string());
     const std::string rsid = args.value("rsid", std::string());
-    const std::string feature = args.value("feature", std::string());
+    std::string feature = args.value("feature", std::string());
+    if (feature.empty()) feature = args.value("qname", std::string());
     const bool include_header = args.value("include_header", false);
     const bool info_only = args.value("info_only", false);
-    const std::size_t limit = static_cast<std::size_t>(std::max<std::int64_t>(1, args.value("limit", 100)));
+    const std::int64_t raw_limit = args.value("limit", 100);
+    const std::size_t limit = (raw_limit <= 0) ? 100000U : static_cast<std::size_t>(raw_limit);
     std::vector<std::string> want_samples;
     if (args.contains("samples") && args["samples"].is_array()) {
         for (const auto& s : args["samples"]) {
@@ -8316,6 +8335,16 @@ void append_archive(
 
     fs::path temp = archive;
     temp += ".append.tmp";
+    struct AppendTempGuard {
+        fs::path p;
+        bool active = true;
+        ~AppendTempGuard() {
+            if (active) {
+                std::error_code ec;
+                fs::remove(p, ec);
+            }
+        }
+    } temp_guard{temp};
     std::fstream out(temp, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
     if (!out) throw std::runtime_error("cannot open append temp output: " + temp.string());
     {
@@ -8519,6 +8548,7 @@ void append_archive(
     out.write(reinterpret_cast<const char*>(footer.data()), static_cast<std::streamsize>(footer.size()));
     out.close();
     fs::rename(temp, archive);
+    temp_guard.active = false;
 
     const std::uint64_t new_archive_bytes = fs::file_size(archive);
     const std::int64_t delta_bytes = static_cast<std::int64_t>(new_archive_bytes) - static_cast<std::int64_t>(old_archive_bytes);

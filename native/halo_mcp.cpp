@@ -326,9 +326,11 @@ json tool_definitions(bool semantic, bool hybrid, bool substr_index, bool bio_qu
                             "Set info_only=true for 0-byte-decode chromosome/coordinate/sample/reference discovery; pass region (e.g. \"chr20:1000000-1005000\"), "
                             "optional rsid/feature/qname, and optional samples array to decode ONLY overlapping sub-blocks and return rows + decode receipt."},
             {"inputSchema", schema({
-                {"path", {{"type", "string"}, {"description", "Archive path to a VCF/BED/GFF/GTF file (optional if archive has one genomic file)."}}},
+                {"path", {{"type", "string"}, {"description", "Archive path to a VCF/BED/GFF/GTF/SAM/BAM file (optional if archive has one genomic file)."}}},
                 {"region", {{"type", "string"}, {"description", "Genomic interval such as \"chrY:2655000-2657000\", \"Y:2655180\", or \"chr22\"."}}},
                 {"rsid", {{"type", "string"}, {"description", "Exact variant ID filter (e.g. \"rs2032652\")."}}},
+                {"feature", {{"type", "string"}, {"description", "Optional GTF/GFF3/BED feature or attribute filter."}}},
+                {"qname", {{"type", "string"}, {"description", "Optional SAM/BAM read QNAME exact/prefix filter."}}},
                 {"samples", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Optional VCF sample names to project instead of returning all columns."}}},
                 {"limit", {{"type", "integer"}, {"minimum", 1}, {"maximum", 10000}, {"default", 100}}},
                 {"include_header", {{"type", "boolean"}, {"default", false}}},

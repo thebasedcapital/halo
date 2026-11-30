@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -65,10 +66,33 @@ struct Bits {
     std::size_t base = 0;
     unsigned get(unsigned n) {
         need(n <= 16 && pos <= data.size() * 8 && n <= data.size() * 8 - pos);
+        if (n == 0) return 0;
+        const std::size_t byte_off = pos >> 3;
+        const unsigned bit_off = static_cast<unsigned>(pos & 7);
+        pos += n;
+        if (byte_off + 4 <= data.size()) {
+            std::uint32_t w = 0;
+            std::memcpy(&w, data.data() + byte_off, 4);
+            return (w >> bit_off) & ((1u << n) - 1u);
+        }
         unsigned result = 0;
-        for (unsigned i = 0; i < n; ++i, ++pos)
-            result |= unsigned((data[pos / 8] >> (pos % 8)) & 1) << i;
+        std::size_t cur = pos - n;
+        for (unsigned i = 0; i < n; ++i, ++cur)
+            result |= unsigned((data[cur >> 3] >> (cur & 7)) & 1u) << i;
         return result;
+    }
+    unsigned peek9() const noexcept {
+        const std::size_t byte_off = pos >> 3;
+        const unsigned bit_off = static_cast<unsigned>(pos & 7);
+        if (byte_off + 4 <= data.size()) {
+            std::uint32_t w = 0;
+            std::memcpy(&w, data.data() + byte_off, 4);
+            return (w >> bit_off) & 511u;
+        }
+        unsigned w = data[byte_off];
+        if (byte_off + 1 < data.size()) w |= unsigned(data[byte_off + 1]) << 8;
+        if (byte_off + 2 < data.size()) w |= unsigned(data[byte_off + 2]) << 16;
+        return (w >> bit_off) & 511u;
     }
     unsigned padding() const { return static_cast<unsigned>((8 - (base + pos) % 8) % 8); }
 };
@@ -83,11 +107,19 @@ struct BitWriter {
     void put(unsigned value, unsigned n) {
         need(n <= 16 && (n == 16 || !(value >> n)));
         need(pos <= limit * 8 && n <= limit * 8 - pos);
-        for (unsigned i = 0; i < n; ++i, ++pos) {
-            if (!(pos % 8)) byte(data, 0, limit);
-            data.back() |= static_cast<std::uint8_t>(((value >> i) & 1) << (pos % 8));
-            if (!expected.empty() && pos % 8 == 7)
-                need(pos / 8 < expected.size() && data.back() == expected[pos / 8]);
+        while (n > 0) {
+            const unsigned bit_off = static_cast<unsigned>(pos & 7);
+            if (bit_off == 0) byte(data, 0, limit);
+            const unsigned take = std::min(n, 8u - bit_off);
+            const unsigned mask = (1u << take) - 1u;
+            data.back() |= static_cast<std::uint8_t>((value & mask) << bit_off);
+            value >>= take;
+            pos += take;
+            n -= take;
+            if (!expected.empty() && (pos & 7) == 0) {
+                const std::size_t idx = (pos >> 3) - 1;
+                need(idx < expected.size() && data.back() == expected[idx]);
+            }
         }
     }
     void raw(View source, std::size_t start, std::size_t count) {
@@ -100,10 +132,13 @@ struct Huffman {
     std::array<unsigned, 16> count{}, first{}, offset{};
     std::array<unsigned, 288> sorted{}, codes{};
     std::array<std::uint8_t, 288> lengths{};
+    std::array<std::uint16_t, 512> fast{};
     unsigned symbols = 0;
     void build(std::span<const std::uint8_t> lens, bool empty = false, bool single = true) {
         need(lens.size() <= lengths.size());
         symbols = static_cast<unsigned>(lens.size());
+        count.fill(0);
+        fast.fill(0);
         std::copy(lens.begin(), lens.end(), lengths.begin());
         unsigned maximum = 0;
         for (auto n : lens) {
@@ -127,14 +162,27 @@ struct Huffman {
         auto next = first;
         auto slot = offset;
         for (unsigned s = 0; s < symbols; ++s) if (lens[s]) {
-            auto value = next[lens[s]]++;
+            const unsigned l = lens[s];
+            auto value = next[l]++;
             unsigned reversed = 0;
-            for (unsigned n = 0; n < lens[s]; ++n) { reversed = (reversed << 1) | (value & 1); value >>= 1; }
+            for (unsigned n = 0; n < l; ++n) { reversed = (reversed << 1) | (value & 1); value >>= 1; }
             codes[s] = reversed;
-            sorted[slot[lens[s]]++] = s;
+            sorted[slot[l]++] = s;
+            if (l <= 9u) {
+                const auto entry = static_cast<std::uint16_t>((l << 9u) | s);
+                const unsigned step = 1u << l;
+                for (unsigned idx = reversed; idx < 512u; idx += step) fast[idx] = entry;
+            }
         }
     }
     unsigned read(Bits& bits) const {
+        if (bits.pos + 9 <= bits.data.size() * 8) {
+            const auto entry = fast[bits.peek9()];
+            if (entry) {
+                bits.pos += entry >> 9u;
+                return entry & 511u;
+            }
+        }
         unsigned code = 0;
         for (unsigned n = 1; n <= 15; ++n) {
             code = (code << 1) | bits.get(1);
@@ -519,11 +567,18 @@ void write_block(BitWriter& out, View raw, const std::vector<Token>& tokens, boo
     }
 }
 
+struct EncodeScratch {
+    std::vector<std::size_t> heads;
+    std::vector<std::size_t> links;
+    std::vector<Token> tokens;
+};
+
 // Original native implementation of the published LZ77 lazy-match algorithm.
 // No platform library or encoder version participates in recipe reconstruction.
 Bytes encode(View input, Params params, View target = {}, std::size_t* search_work = nullptr,
              std::size_t output_limit = std::numeric_limits<std::size_t>::max(),
-             View dictionary = {}, std::size_t* input_budget = nullptr) {
+             View dictionary = {}, std::size_t* input_budget = nullptr,
+             EncodeScratch* scratch = nullptr) {
     // A split view avoids copying the payload merely to prefix preset history.
     struct Source {
         View input, dictionary;
@@ -559,7 +614,12 @@ Bytes encode(View input, Params params, View target = {}, std::size_t* search_wo
     }
     const auto window = 1u << params.window, hash_bits = params.memory + 7;
     const auto hash_size = 1u << hash_bits, hash_shift = (hash_bits + 2) / 3;
-    std::vector<std::size_t> heads(hash_size), links(window);
+    EncodeScratch local_scratch;
+    EncodeScratch& ws = scratch ? *scratch : local_scratch;
+    ws.heads.assign(hash_size, 0);
+    ws.links.assign(window, 0);
+    auto& heads = ws.heads;
+    auto& links = ws.links;
     std::size_t window_base = 0, input_loaded = std::min<std::size_t>(raw.size(), 2 * window);
     bool end_seen = raw.size() < 262;
     const auto fill = [&](std::size_t pos) {
@@ -600,7 +660,6 @@ Bytes encode(View input, Params params, View target = {}, std::size_t* search_wo
                 unsigned length = 1;
                 while (length < maximum && raw[head + length] == raw[pos + length]) {
                     ++length;
-                    charge();
                 }
                 if (length > best) {
                     best = length;
@@ -614,9 +673,10 @@ Bytes encode(View input, Params params, View target = {}, std::size_t* search_wo
         } while (head > lower && --chain);
         return best;
     };
-    std::vector<Token> tokens;
+    auto& tokens = ws.tokens;
+    tokens.clear();
     const auto capacity = params.flavor ? 32767u : (1u << (params.memory + 6)) - 1;
-    tokens.reserve(capacity);
+    if (tokens.capacity() < capacity) tokens.reserve(capacity);
     std::size_t block_start = dictionary.size();
     std::size_t match_count = 0, distance_bits = 0;
     // GNU-style block predictor, implemented independently in HALO. A 32K
@@ -940,36 +1000,58 @@ Bytes compress(View data, unsigned level, unsigned window_bits, unsigned mem_lev
                   std::numeric_limits<std::size_t>::max(), dictionary);
 }
 
-std::optional<Analysis> analyze(View data, std::size_t max_inflated, std::size_t max_recipe) {
+std::optional<Analysis> analyze(View data, std::size_t max_inflated, std::size_t max_recipe,
+                                const AnalyzeHint* hint) {
     try {
         need(data.size() <= kBudget && max_recipe >= 3);
         max_recipe = std::min(max_recipe, kBudget);
         Bytes program;
         auto decoded = parse(data, std::min(max_inflated, kBudget), &program);
         const auto original = data.first(decoded.consumed);
+        EncodeScratch scratch;
+        auto try_mode1 = [&](Params prm, std::size_t* mw, std::size_t* iw) -> std::optional<Bytes> {
+            try {
+                const auto matched = encode(decoded.bytes, prm, original, mw,
+                                            std::numeric_limits<std::size_t>::max(), {}, iw, &scratch);
+                if (matched.size() != original.size() || !std::equal(matched.begin(), matched.end(), original.begin()))
+                    return std::nullopt;
+                Bytes recipe{1, static_cast<std::uint8_t>(prm.level | (prm.strategy << 4) | (prm.flavor << 7)),
+                             static_cast<std::uint8_t>((prm.window - 9) | ((prm.memory - 1) << 3) | (prm.framing << 7))};
+                if (recipe.size() <= max_recipe) return recipe;
+            } catch (const std::runtime_error&) {}
+            return std::nullopt;
+        };
         // Search misses are not decode failures: structural replay follows.
         // Charge actual processed bytes inside encode() so early block-0 mismatches
         // on large (>128 MiB) single-member .gz files cost ~64 KiB instead of the whole file.
         std::size_t input_work = std::max<std::size_t>(512u * 1024u * 1024u, decoded.bytes.size() * 2u + 16u * 1024u * 1024u);
         std::size_t match_work = std::max<std::size_t>(512u * 1024u * 1024u, decoded.bytes.size() * 8u);
-        constexpr std::array<unsigned, 10> levels{6,9,1,0,5,4,7,8,2,3};
-        constexpr std::array<unsigned, 7> windows{15,9,12,14,13,11,10};
-        constexpr std::array<unsigned, 9> memories{8,9,1,7,6,5,4,3,2};
-        for (auto memory : memories) for (auto window : windows)
-            for (auto strategy : {0u,1u,2u,3u,4u}) for (auto level : levels)
-              for (unsigned flavor = 0; flavor <= (memory == 8 && window == 15 && strategy == 0 && level ? 1u : 0u); ++flavor)
-              for (unsigned framing = 0; framing <= (level == 0 ? 1u : 0u); ++framing) {
-                if (!input_work || !match_work) continue;
-                try {
-                    const auto matched = encode(decoded.bytes, Params{level,window,memory,strategy,framing,flavor}, original, &match_work,
-                                                std::numeric_limits<std::size_t>::max(), {}, &input_work);
-                    if (matched.size() != original.size() || !std::equal(matched.begin(), matched.end(), original.begin())) continue;
-                    Bytes recipe{1, static_cast<std::uint8_t>(level | (strategy << 4) | (flavor << 7)),
-                                 static_cast<std::uint8_t>((window - 9) | ((memory - 1) << 3) | (framing << 7))};
-                    if (recipe.size() <= max_recipe)
-                        return Analysis{std::move(decoded.bytes), std::move(recipe), decoded.consumed};
-                } catch (const std::runtime_error&) {}
-            }
+        if (hint && hint->has_mode1) {
+            const Params hp{
+                static_cast<unsigned>(hint->mode1_a & 15u),
+                static_cast<unsigned>((hint->mode1_b & 7u) + 9u),
+                static_cast<unsigned>(((hint->mode1_b >> 3u) & 15u) + 1u),
+                static_cast<unsigned>((hint->mode1_a >> 4u) & 7u),
+                static_cast<unsigned>(hint->mode1_b >> 7u),
+                static_cast<unsigned>(hint->mode1_a >> 7u)
+            };
+            if (auto r = try_mode1(hp, &match_work, &input_work))
+                return Analysis{std::move(decoded.bytes), std::move(*r), decoded.consumed};
+        }
+        const bool skip_grid = hint && hint->skip_mode1_grid && !decoded.bytes.empty();
+        if (!skip_grid) {
+            constexpr std::array<unsigned, 10> levels{6,9,1,0,5,4,7,8,2,3};
+            constexpr std::array<unsigned, 7> windows{15,9,12,14,13,11,10};
+            constexpr std::array<unsigned, 9> memories{8,9,1,7,6,5,4,3,2};
+            for (auto memory : memories) for (auto window : windows)
+                for (auto strategy : {0u,1u,2u,3u,4u}) for (auto level : levels)
+                  for (unsigned flavor = 0; flavor <= (memory == 8 && window == 15 && strategy == 0 && level ? 1u : 0u); ++flavor)
+                  for (unsigned framing = 0; framing <= (level == 0 ? 1u : 0u); ++framing) {
+                    if (!input_work || !match_work) continue;
+                    if (auto r = try_mode1(Params{level,window,memory,strategy,framing,flavor}, &match_work, &input_work))
+                        return Analysis{std::move(decoded.bytes), std::move(*r), decoded.consumed};
+                  }
+        }
         // Literal bytes come exclusively from the inflated payload. Verify the
         // encoder-independent description before returning any recipe.
         const auto rebuilt = replay(decoded.bytes, program, original.size());
@@ -979,7 +1061,7 @@ std::optional<Analysis> analyze(View data, std::size_t max_inflated, std::size_t
         var(recipe, program.size());
         append(recipe, program);
         try {
-            auto packed = encode(program, Params{1,15,8,0});
+            auto packed = encode(program, Params{1,15,8,0}, {}, nullptr, std::numeric_limits<std::size_t>::max(), {}, nullptr, &scratch);
             if (packed.size() < program.size()) {
                 recipe.resize(2);
                 recipe[1] = 1;
@@ -993,12 +1075,15 @@ std::optional<Analysis> analyze(View data, std::size_t max_inflated, std::size_t
         const auto actual = index_program(program, decoded.bytes.size());
         std::size_t prediction_work = std::max<std::size_t>(256u * 1024u * 1024u, decoded.bytes.size() * 8u);
         std::size_t prediction_input = std::max<std::size_t>(64u * 1024u * 1024u, decoded.bytes.size() * 2u);
-        for (auto level : {6u, 9u}) {
+        constexpr std::array<unsigned, 2> pred_levels{6u, 9u};
+        const std::size_t n_pred = (hint && hint->fast_predictive) ? 1u : 2u;
+        for (std::size_t pi = 0; pi < n_pred; ++pi) {
+            const auto level = pred_levels[pi];
             if (decoded.bytes.size() > prediction_input || !prediction_work) continue;
             prediction_input -= decoded.bytes.size();
             try {
                 const auto predicted = encode(decoded.bytes, Params{level,15,8,0},
-                                              {}, &prediction_work, kBudget);
+                                              {}, &prediction_work, kBudget, {}, nullptr, &scratch);
                 Bytes predicted_program;
                 const auto checked = parse(predicted, decoded.bytes.size(), &predicted_program);
                 need(checked.bytes == decoded.bytes && checked.consumed == predicted.size());
@@ -1006,7 +1091,7 @@ std::optional<Analysis> analyze(View data, std::size_t max_inflated, std::size_t
                 const auto delta = corrections(actual, prediction);
                 need(delta.size() <= std::min(kBudget, program.size() * 4 + 1024));
                 need(corrected_program(delta, prediction, decoded.bytes.size(), program.size()) == program);
-                const auto packed = encode(delta, Params{6,15,8,0});
+                const auto packed = encode(delta, Params{6,15,8,0}, {}, nullptr, std::numeric_limits<std::size_t>::max(), {}, nullptr, &scratch);
                 Bytes candidate{3, static_cast<std::uint8_t>(level)};
                 var(candidate, original.size());
                 var(candidate, program.size());

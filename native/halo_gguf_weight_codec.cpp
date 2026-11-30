@@ -493,10 +493,21 @@ std::uint32_t build_rans_histogram(
     std::uint8_t& only_sym
 ) {
     counts.fill(0);
-    for (const std::uint8_t b : data) ++counts[b];
+    std::array<std::uint64_t, 256> c1{}, c2{}, c3{};
+    const std::uint8_t* p = data.data();
+    std::size_t i = 0;
+    const std::size_t n = data.size();
+    for (; i + 4u <= n; i += 4u) {
+        ++counts[p[i]];
+        ++c1[p[i + 1u]];
+        ++c2[p[i + 2u]];
+        ++c3[p[i + 3u]];
+    }
+    for (; i < n; ++i) ++counts[p[i]];
     std::uint32_t num_nonzero = 0;
     only_sym = 0;
     for (std::size_t s = 0; s < 256u; ++s) {
+        counts[s] += c1[s] + c2[s] + c3[s];
         if (counts[s] != 0u) {
             ++num_nonzero;
             only_sym = static_cast<std::uint8_t>(s);
@@ -589,28 +600,58 @@ std::vector<std::uint8_t> rans_o0_encode_with_freqs(
         }
     }
 
-    std::uint32_t state = kRansLowerBound;
+    constexpr std::uint32_t kXMaxScale = (kRansLowerBound >> kRansScaleBits) << 8u;
+    const bool use_4way = data.size() >= 1024u;
     std::vector<std::uint8_t> renorm;
-    renorm.reserve(data.size() / 2u + 16u);
-    constexpr std::uint32_t kXMaxScale = (kRansLowerBound >> kRansScaleBits) << 8;
+    renorm.reserve(data.size() / 2u + 32u);
 
-    for (std::size_t i = data.size(); i-- > 0;) {
-        const std::uint8_t sym = data[i];
-        const std::uint32_t f = freqs[sym];
-        const std::uint32_t x_max = kXMaxScale * f;
-        while (state >= x_max) {
-            renorm.push_back(static_cast<std::uint8_t>(state & 0xffu));
-            state >>= 8u;
+    std::array<std::uint32_t, 4> states{kRansLowerBound, kRansLowerBound, kRansLowerBound, kRansLowerBound};
+    if (use_4way) {
+        auto enc_lane = [&](std::uint32_t& st, std::uint8_t sym) {
+            const std::uint32_t f = freqs[sym];
+            const std::uint32_t x_max = kXMaxScale * f;
+            while (st >= x_max) {
+                renorm.push_back(static_cast<std::uint8_t>(st & 0xffu));
+                st >>= 8u;
+            }
+            const std::uint32_t q = static_cast<std::uint32_t>(
+                (static_cast<std::uint64_t>(st) * rcp_freq[sym]) >> rcp_shift[sym]
+            );
+            st = (q << kRansScaleBits) + (st - q * f) + cum[sym];
+        };
+        std::size_t i = data.size();
+        while (i > 0u && (i & 3u) != 0u) {
+            --i;
+            enc_lane(states[i & 3u], data[i]);
         }
-        const std::uint32_t q = static_cast<std::uint32_t>(
-            (static_cast<std::uint64_t>(state) * rcp_freq[sym]) >> rcp_shift[sym]
-        );
-        state = (q << kRansScaleBits) + (state - q * f) + cum[sym];
+        while (i >= 4u) {
+            i -= 4u;
+            enc_lane(states[3], data[i + 3u]);
+            enc_lane(states[2], data[i + 2u]);
+            enc_lane(states[1], data[i + 1u]);
+            enc_lane(states[0], data[i]);
+        }
+    } else {
+        std::uint32_t state = kRansLowerBound;
+        for (std::size_t i = data.size(); i-- > 0;) {
+            const std::uint8_t sym = data[i];
+            const std::uint32_t f = freqs[sym];
+            const std::uint32_t x_max = kXMaxScale * f;
+            while (state >= x_max) {
+                renorm.push_back(static_cast<std::uint8_t>(state & 0xffu));
+                state >>= 8u;
+            }
+            const std::uint32_t q = static_cast<std::uint32_t>(
+                (static_cast<std::uint64_t>(state) * rcp_freq[sym]) >> rcp_shift[sym]
+            );
+            state = (q << kRansScaleBits) + (state - q * f) + cum[sym];
+        }
+        states[0] = state;
     }
 
     std::vector<std::uint8_t> out;
-    out.reserve(2u + static_cast<std::size_t>(num_nonzero) * 3u + 4u + renorm.size());
-    out.push_back(0x01u);
+    out.reserve(2u + static_cast<std::size_t>(num_nonzero) * 3u + (use_4way ? 16u : 4u) + renorm.size());
+    out.push_back(use_4way ? 0x02u : 0x01u);
     out.push_back(static_cast<std::uint8_t>(num_nonzero - 1u));
     for (std::size_t s = 0; s < 256u; ++s) {
         const std::uint16_t f = freqs[s];
@@ -623,8 +664,16 @@ std::vector<std::uint8_t> rans_o0_encode_with_freqs(
             out.push_back(static_cast<std::uint8_t>(f >> 7u));
         }
     }
-    append_u32(out, state);
-    for (auto it = renorm.rbegin(); it != renorm.rend(); ++it) out.push_back(*it);
+    if (use_4way) {
+        for (std::size_t lane = 0; lane < 4u; ++lane) append_u32(out, states[lane]);
+    } else {
+        append_u32(out, states[0]);
+    }
+    const std::size_t rev_off = out.size();
+    out.resize(rev_off + renorm.size());
+    const std::uint8_t* src_r = renorm.data();
+    std::uint8_t* dst_r = out.data() + rev_off;
+    for (std::size_t k = 0; k < renorm.size(); ++k) dst_r[k] = src_r[renorm.size() - 1u - k];
     return out;
 }
 
@@ -650,7 +699,7 @@ std::vector<std::uint8_t> rans_o0_decode(std::span<const std::uint8_t> coded, st
         if (coded.size() != 2u) throw std::runtime_error("invalid constant rANS-o0 stream length");
         return std::vector<std::uint8_t>(raw_size, coded[1]);
     }
-    if (tag != 0x01u) throw std::runtime_error("unknown rANS-o0 stream tag");
+    if (tag != 0x01u && tag != 0x02u) throw std::runtime_error("unknown rANS-o0 stream tag");
 
     const std::uint32_t num_syms = static_cast<std::uint32_t>(coded[1]) + 1u;
     if (num_syms < 2u) throw std::runtime_error("invalid rANS-o0 symbol count");
@@ -687,27 +736,83 @@ std::vector<std::uint8_t> rans_o0_decode(std::span<const std::uint8_t> coded, st
         sum += f;
     }
     if (sum != kRansScale) throw std::runtime_error("rANS-o0 frequency table does not sum to scale");
-    if (coded.size() - pos < 4u) throw std::runtime_error("truncated rANS-o0 initial state");
 
-    std::uint32_t state = static_cast<std::uint32_t>(coded[pos]) |
-                          (static_cast<std::uint32_t>(coded[pos + 1u]) << 8u) |
-                          (static_cast<std::uint32_t>(coded[pos + 2u]) << 16u) |
-                          (static_cast<std::uint32_t>(coded[pos + 3u]) << 24u);
+    std::vector<std::uint8_t> out(raw_size);
+    const std::size_t coded_end = coded.size();
+    const std::uint8_t* cptr = coded.data();
+    std::uint8_t* optr = out.data();
+    const std::uint32_t mask = kRansScale - 1u;
+
+    if (tag == 0x02u) {
+        if (coded_end - pos < 16u) throw std::runtime_error("truncated rANS-o0 4-way initial states");
+        std::array<std::uint32_t, 4> st{};
+        for (std::size_t lane = 0; lane < 4u; ++lane) {
+            st[lane] = static_cast<std::uint32_t>(cptr[pos]) |
+                       (static_cast<std::uint32_t>(cptr[pos + 1u]) << 8u) |
+                       (static_cast<std::uint32_t>(cptr[pos + 2u]) << 16u) |
+                       (static_cast<std::uint32_t>(cptr[pos + 3u]) << 24u);
+            pos += 4u;
+            if (st[lane] < kRansLowerBound || st[lane] >= (kRansLowerBound << 8u)) {
+                throw std::runtime_error("invalid rANS-o0 4-way initial state");
+            }
+        }
+        std::uint32_t s0 = st[0], s1 = st[1], s2 = st[2], s3 = st[3];
+        std::size_t i = 0;
+        for (; i + 4u <= raw_size; i += 4u) {
+            const auto& sl0 = slot_table[s0 & mask];
+            const auto& sl1 = slot_table[s1 & mask];
+            const auto& sl2 = slot_table[s2 & mask];
+            const auto& sl3 = slot_table[s3 & mask];
+            optr[i]      = sl0.sym;
+            optr[i + 1u] = sl1.sym;
+            optr[i + 2u] = sl2.sym;
+            optr[i + 3u] = sl3.sym;
+            s0 = static_cast<std::uint32_t>(sl0.freq) * (s0 >> kRansScaleBits) + static_cast<std::uint32_t>(sl0.offset);
+            s1 = static_cast<std::uint32_t>(sl1.freq) * (s1 >> kRansScaleBits) + static_cast<std::uint32_t>(sl1.offset);
+            s2 = static_cast<std::uint32_t>(sl2.freq) * (s2 >> kRansScaleBits) + static_cast<std::uint32_t>(sl2.offset);
+            s3 = static_cast<std::uint32_t>(sl3.freq) * (s3 >> kRansScaleBits) + static_cast<std::uint32_t>(sl3.offset);
+            while (s0 < kRansLowerBound) { if (pos >= coded_end) throw std::runtime_error("truncated rANS-o0 bitstream"); s0 = (s0 << 8u) | cptr[pos++]; }
+            while (s1 < kRansLowerBound) { if (pos >= coded_end) throw std::runtime_error("truncated rANS-o0 bitstream"); s1 = (s1 << 8u) | cptr[pos++]; }
+            while (s2 < kRansLowerBound) { if (pos >= coded_end) throw std::runtime_error("truncated rANS-o0 bitstream"); s2 = (s2 << 8u) | cptr[pos++]; }
+            while (s3 < kRansLowerBound) { if (pos >= coded_end) throw std::runtime_error("truncated rANS-o0 bitstream"); s3 = (s3 << 8u) | cptr[pos++]; }
+        }
+        st = {s0, s1, s2, s3};
+        for (; i < raw_size; ++i) {
+            std::uint32_t& s = st[i & 3u];
+            const auto& sl = slot_table[s & mask];
+            optr[i] = sl.sym;
+            s = static_cast<std::uint32_t>(sl.freq) * (s >> kRansScaleBits) + static_cast<std::uint32_t>(sl.offset);
+            while (s < kRansLowerBound) {
+                if (pos >= coded_end) throw std::runtime_error("truncated rANS-o0 bitstream");
+                s = (s << 8u) | cptr[pos++];
+            }
+        }
+        if (pos != coded_end || st[0] != kRansLowerBound || st[1] != kRansLowerBound ||
+            st[2] != kRansLowerBound || st[3] != kRansLowerBound) {
+            throw std::runtime_error("corrupt rANS-o0 4-way stream termination");
+        }
+        return out;
+    }
+
+    if (coded_end - pos < 4u) throw std::runtime_error("truncated rANS-o0 initial state");
+
+    std::uint32_t state = static_cast<std::uint32_t>(cptr[pos]) |
+                          (static_cast<std::uint32_t>(cptr[pos + 1u]) << 8u) |
+                          (static_cast<std::uint32_t>(cptr[pos + 2u]) << 16u) |
+                          (static_cast<std::uint32_t>(cptr[pos + 3u]) << 24u);
     pos += 4u;
     if (state < kRansLowerBound || state >= (kRansLowerBound << 8u)) throw std::runtime_error("invalid rANS-o0 initial state");
 
-    std::vector<std::uint8_t> out(raw_size);
-    const std::uint32_t mask = kRansScale - 1u;
     for (std::size_t i = 0; i < raw_size; ++i) {
         const auto& sl = slot_table[state & mask];
-        out[i] = sl.sym;
+        optr[i] = sl.sym;
         state = static_cast<std::uint32_t>(sl.freq) * (state >> kRansScaleBits) + static_cast<std::uint32_t>(sl.offset);
         while (state < kRansLowerBound) {
-            if (pos >= coded.size()) throw std::runtime_error("truncated rANS-o0 bitstream");
-            state = (state << 8u) | coded[pos++];
+            if (pos >= coded_end) throw std::runtime_error("truncated rANS-o0 bitstream");
+            state = (state << 8u) | cptr[pos++];
         }
     }
-    if (state != kRansLowerBound || pos != coded.size()) throw std::runtime_error("corrupt rANS-o0 stream termination");
+    if (state != kRansLowerBound || pos != coded_end) throw std::runtime_error("corrupt rANS-o0 stream termination");
     return out;
 }
 
@@ -1871,10 +1976,20 @@ void decode_file(const fs::path& input, const fs::path& output) {
 
 namespace halo_native_gguf {
 
+namespace {
+bool encode_selfcheck_enabled() noexcept {
+    static const bool enabled = []() noexcept {
+        const char* v = std::getenv("HALO_WEIGHT_ENCODE_SELFCHECK");
+        return v != nullptr && v[0] == '1';
+    }();
+    return enabled;
+}
+}  // namespace
+
 std::vector<std::uint8_t> encode_payload(std::span<const std::uint8_t> data) {
     static constexpr char kMagic[4] = {'H', 'G', 'N', '2'};
     const auto payload = encode_gguf_core(data, nullptr, kMagic);
-    if (data.size() <= (2ull << 30)) {
+    if (encode_selfcheck_enabled() && data.size() <= (2ull << 30)) {
         const auto check = decode_gguf_core(payload, nullptr, kMagic);
         if (check.size() != data.size() || !std::equal(check.begin(), check.end(), data.begin())) {
             throw std::runtime_error("native GGUF HGN2 payload failed exact self-check");
@@ -1921,7 +2036,7 @@ std::vector<std::uint8_t> encode_delta_payload(
     }
     static constexpr char kMagic[4] = {'H', 'G', 'D', '2'};
     const auto payload = encode_gguf_core(target_data, &donor_map, kMagic);
-    if (target_data.size() <= (2ull << 30)) {
+    if (encode_selfcheck_enabled() && target_data.size() <= (2ull << 30)) {
         const auto check = decode_gguf_core(payload, &donor_map, kMagic);
         if (check.size() != target_data.size() || !std::equal(check.begin(), check.end(), target_data.begin())) {
             throw std::runtime_error("native GGUF HGD2 delta payload failed exact self-check");

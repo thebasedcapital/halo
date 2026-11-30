@@ -40,6 +40,14 @@ add_executable(halo_hdet1_int_smoke native/halo_hdet1_int_smoke.cpp)
 target_compile_options(halo_hdet1_int_smoke PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
 target_link_libraries(halo_hdet1_int_smoke PRIVATE halo_hdet1_int_native)
 
+add_library(halo_hdet_crt_native native/halo_hdet_crt.cpp)
+target_compile_options(halo_hdet_crt_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_hdet_crt_native PUBLIC halo_hdet1_int_native)
+
+add_executable(halo_hdet_crt_test native/halo_hdet_crt_test.cpp)
+target_compile_options(halo_hdet_crt_test PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
+target_link_libraries(halo_hdet_crt_test PRIVATE halo_hdet_crt_native halo_hdet1_gguf_native halo_crypto_native)
+
 add_library(halo_hdet1_gguf_native native/halo_hdet1_gguf.cpp)
 target_compile_options(halo_hdet1_gguf_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
 target_link_libraries(halo_hdet1_gguf_native PRIVATE halo_hdet1_int_native)
@@ -122,7 +130,9 @@ target_compile_options(halo_core_cli PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpe
 target_link_libraries(halo_core_cli PRIVATE halo_core_native)
 
 add_library(halo_checksum_native native/halo_checksum.cpp)
+target_compile_options(halo_checksum_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
 add_library(halo_zlib_native native/halo_zlib.cpp)
+target_compile_options(halo_zlib_native PRIVATE ${HALO_OPT_LIST} -Wall -Wextra -Wpedantic)
 target_link_libraries(halo_zlib_native PUBLIC halo_checksum_native halo_deflate_replay_native)
 
 add_library(halo_container_native native/halo_container.cpp)

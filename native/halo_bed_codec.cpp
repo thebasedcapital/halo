@@ -38,13 +38,13 @@ constexpr std::uint8_t kFmtBed = 2;
 constexpr std::uint8_t kFmtPaf = 3;
 
 constexpr std::uint64_t kMaxRawBytes = 512ULL * 1024ULL * 1024ULL;
-constexpr std::uint64_t kMaxStreamRawBytes = 4ULL * 1024ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kMaxStreamRawBytes = 16ULL * 1024ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMaxRecords = 64ULL * 1024ULL * 1024ULL;
-constexpr std::size_t kMaxGzipMembers = 262144U;
-constexpr std::size_t kMaxGzipRecipesBytes = 128ULL * 1024ULL * 1024ULL;
+constexpr std::size_t kMaxGzipMembers = 524288U;
+constexpr std::size_t kMaxGzipRecipesBytes = 256ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kIndexedBlockTargetBytes = 8ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kIndexedMinRawBytes = 16ULL * 1024ULL;
-constexpr std::size_t kMaxMultiBlocks = 4096U;
+constexpr std::size_t kMaxMultiBlocks = 8192U;
 constexpr std::size_t kMaxChroms = 1048576U;
 constexpr std::size_t kMaxTemplates = 65536U;
 constexpr std::size_t kMaxAttrKeys = 65536U;
@@ -1515,6 +1515,47 @@ Bytes decode_bed_indexed_multiblock_body(Reader& r) {
 
 // --- Mode 1: Byte-Exact .gtf.gz / .gff3.gz / .bed.gz / .paf.gz Replay -------
 
+struct BgzfMemberSpan {
+    std::size_t deflate_off = 0;
+    std::size_t deflate_len = 0;
+    std::size_t trailer_off = 0;
+};
+
+std::vector<BgzfMemberSpan> scan_bgzf_members(View raw) noexcept {
+    std::vector<BgzfMemberSpan> spans;
+    std::size_t p = 0;
+    while (p < raw.size() && spans.size() < kMaxGzipMembers) {
+        if (p + 18U > raw.size()) return {};
+        if (raw[p] != 0x1FU || raw[p + 1U] != 0x8BU || raw[p + 2U] != 0x08U) return {};
+        if ((raw[p + 3U] & 0x04U) == 0U) return {};
+        const auto hdr_end = parse_gzip_header(raw, p);
+        if (!hdr_end) return {};
+        const std::size_t xlen = static_cast<std::size_t>(raw[p + 10U]) | (static_cast<std::size_t>(raw[p + 11U]) << 8U);
+        if (p + 12U + xlen > *hdr_end) return {};
+        std::size_t bsize = 0;
+        bool found_bc = false;
+        for (std::size_t xp = p + 12U; xp + 4U <= p + 12U + xlen;) {
+            const std::uint8_t si1 = raw[xp];
+            const std::uint8_t si2 = raw[xp + 1U];
+            const std::size_t slen = static_cast<std::size_t>(raw[xp + 2U]) | (static_cast<std::size_t>(raw[xp + 3U]) << 8U);
+            xp += 4U;
+            if (xp + slen > p + 12U + xlen) return {};
+            if (si1 == 'B' && si2 == 'C' && slen == 2U) {
+                bsize = (static_cast<std::size_t>(raw[xp]) | (static_cast<std::size_t>(raw[xp + 1U]) << 8U)) + 1U;
+                found_bc = true;
+                break;
+            }
+            xp += slen;
+        }
+        if (!found_bc || bsize < (*hdr_end - p) + 9U || p + bsize > raw.size()) return {};
+        const std::size_t trailer_off = p + bsize - 8U;
+        spans.push_back({*hdr_end, trailer_off - *hdr_end, trailer_off});
+        p += bsize;
+    }
+    if (p != raw.size() || spans.empty()) return {};
+    return spans;
+}
+
 Bytes encode_bed_gzip(View raw, EncodeStats* stats) {
     need(raw.size() >= 18U && raw.size() <= kMaxStreamRawBytes, "gzip HBG1 size out of bounds");
     struct Member {
@@ -1523,34 +1564,100 @@ Bytes encode_bed_gzip(View raw, EncodeStats* stats) {
         std::size_t inflated_len = 0;
         Bytes recipe;
     };
+    const auto rd32 = [&](std::size_t off) noexcept {
+        return static_cast<std::uint32_t>(raw[off]) |
+               (static_cast<std::uint32_t>(raw[off + 1U]) << 8U) |
+               (static_cast<std::uint32_t>(raw[off + 2U]) << 16U) |
+               (static_cast<std::uint32_t>(raw[off + 3U]) << 24U);
+    };
     std::vector<Member> members;
     Bytes inflated_all;
-    std::size_t p = 0;
-    std::size_t recipe_total = 0;
 
-    while (p < raw.size() && members.size() < kMaxGzipMembers) {
-        const auto h = parse_gzip_header(raw, p);
-        if (!h) break;
-        const std::size_t room = raw.size() - *h;
-        const std::size_t inf_budget = std::min<std::size_t>(512U * 1024U * 1024U, kMaxStreamRawBytes - inflated_all.size());
-        const std::size_t rec_budget = std::min<std::size_t>(8U * 1024U * 1024U, kMaxGzipRecipesBytes - recipe_total);
-        auto a = halo::deflate_replay::analyze(raw.subspan(*h, room), inf_budget, rec_budget);
-        if (!a || a->consumed == 0U || a->consumed > room || a->recipe.empty()) fail("deflate replay analysis failed");
-        const std::size_t trailer_pos = *h + a->consumed;
-        need(raw.size() - trailer_pos >= 8U, "truncated gzip trailer");
-        const auto rd32 = [&](std::size_t off) noexcept {
-            return static_cast<std::uint32_t>(raw[off]) |
-                   (static_cast<std::uint32_t>(raw[off + 1U]) << 8U) |
-                   (static_cast<std::uint32_t>(raw[off + 2U]) << 16U) |
-                   (static_cast<std::uint32_t>(raw[off + 3U]) << 24U);
-        };
-        need(halo::crc32(a->inflated.data(), a->inflated.size()) == rd32(trailer_pos) &&
-             static_cast<std::uint32_t>(a->inflated.size()) == rd32(trailer_pos + 4U),
-             "gzip CRC32/ISIZE mismatch");
-        recipe_total += a->recipe.size();
-        members.push_back({*h, a->consumed, a->inflated.size(), std::move(a->recipe)});
-        inflated_all.insert(inflated_all.end(), a->inflated.begin(), a->inflated.end());
-        p = trailer_pos + 8U;
+    const auto bgzf_spans = scan_bgzf_members(raw);
+    if (bgzf_spans.size() >= 2U) {
+        const std::size_t nm = bgzf_spans.size();
+        members.resize(nm);
+        std::vector<Bytes> inf_parts(nm);
+        std::vector<std::exception_ptr> errs(nm, nullptr);
+        halo::deflate_replay::AnalyzeHint bgzf_hint{};
+        bgzf_hint.fast_predictive = true;
+        const std::size_t probe_n = std::min<std::size_t>(nm, 2U);
+        for (std::size_t pi = 0; pi < probe_n; ++pi) {
+            const auto& sp = bgzf_spans[pi];
+            auto ap = halo::deflate_replay::analyze(
+                raw.subspan(sp.deflate_off, sp.deflate_len), 256U * 1024U, 256U * 1024U, &bgzf_hint);
+            if (!ap || ap->consumed != sp.deflate_len || ap->recipe.empty()) fail("BGZF deflate replay analysis failed");
+            need(halo::crc32(ap->inflated.data(), ap->inflated.size()) == rd32(sp.trailer_off) &&
+                 static_cast<std::uint32_t>(ap->inflated.size()) == rd32(sp.trailer_off + 4U),
+                 "BGZF CRC32/ISIZE mismatch");
+            if (ap->recipe.size() == 3U && ap->recipe[0] == 1U) {
+                bgzf_hint.has_mode1 = true;
+                bgzf_hint.mode1_a = ap->recipe[1];
+                bgzf_hint.mode1_b = ap->recipe[2];
+            }
+            members[pi] = {sp.deflate_off, sp.deflate_len, ap->inflated.size(), std::move(ap->recipe)};
+            inf_parts[pi] = std::move(ap->inflated);
+        }
+        bgzf_hint.skip_mode1_grid = true;
+        if (nm > probe_n) {
+            const std::size_t hw = std::max<std::size_t>(1U, std::thread::hardware_concurrency());
+            const std::size_t nthreads = std::min<std::size_t>({nm - probe_n, hw, 32U});
+            std::vector<std::thread> pool;
+            pool.reserve(nthreads);
+            for (std::size_t t = 0; t < nthreads; ++t) {
+                pool.emplace_back([&, t]() {
+                    for (std::size_t i = probe_n + t; i < nm; i += nthreads) {
+                        try {
+                            const auto& sp = bgzf_spans[i];
+                            auto a = halo::deflate_replay::analyze(
+                                raw.subspan(sp.deflate_off, sp.deflate_len), 256U * 1024U, 256U * 1024U, &bgzf_hint);
+                            if (!a || a->consumed != sp.deflate_len || a->recipe.empty()) fail("BGZF deflate replay analysis failed");
+                            need(halo::crc32(a->inflated.data(), a->inflated.size()) == rd32(sp.trailer_off) &&
+                                 static_cast<std::uint32_t>(a->inflated.size()) == rd32(sp.trailer_off + 4U),
+                                 "BGZF CRC32/ISIZE mismatch");
+                            members[i] = {sp.deflate_off, sp.deflate_len, a->inflated.size(), std::move(a->recipe)};
+                            inf_parts[i] = std::move(a->inflated);
+                        } catch (...) {
+                            errs[i] = std::current_exception();
+                        }
+                    }
+                });
+            }
+            for (auto& th : pool) th.join();
+        }
+        std::size_t total_inf = 0;
+        for (std::size_t i = 0; i < nm; ++i) {
+            if (errs[i]) std::rethrow_exception(errs[i]);
+            need(inf_parts[i].size() <= kMaxStreamRawBytes - total_inf, "BGZF total inflated overflow");
+            total_inf += inf_parts[i].size();
+        }
+        inflated_all.reserve(total_inf);
+        for (auto& part : inf_parts) {
+            inflated_all.insert(inflated_all.end(), part.begin(), part.end());
+            part.clear();
+            part.shrink_to_fit();
+        }
+    } else {
+        std::size_t p = 0;
+        std::size_t recipe_total = 0;
+        while (p < raw.size() && members.size() < kMaxGzipMembers) {
+            const auto h = parse_gzip_header(raw, p);
+            if (!h) break;
+            const std::size_t room = raw.size() - *h;
+            const std::size_t inf_budget = std::min<std::size_t>(512U * 1024U * 1024U, kMaxStreamRawBytes - inflated_all.size());
+            const std::size_t rec_budget = kMaxGzipRecipesBytes - recipe_total;
+            auto a = halo::deflate_replay::analyze(raw.subspan(*h, room), inf_budget, rec_budget);
+            if (!a || a->consumed == 0U || a->consumed > room || a->recipe.empty()) fail("deflate replay analysis failed");
+            const std::size_t trailer_pos = *h + a->consumed;
+            need(raw.size() - trailer_pos >= 8U, "truncated gzip trailer");
+            need(halo::crc32(a->inflated.data(), a->inflated.size()) == rd32(trailer_pos) &&
+                 static_cast<std::uint32_t>(a->inflated.size()) == rd32(trailer_pos + 4U),
+                 "gzip CRC32/ISIZE mismatch");
+            recipe_total += a->recipe.size();
+            members.push_back({*h, a->consumed, a->inflated.size(), std::move(a->recipe)});
+            inflated_all.insert(inflated_all.end(), a->inflated.begin(), a->inflated.end());
+            p = trailer_pos + 8U;
+        }
     }
     need(!members.empty() && !inflated_all.empty(), "no valid gzip HBG1 members");
     const std::uint8_t fmt = detect_plain_format(inflated_all);
@@ -1643,21 +1750,59 @@ Bytes decode_bed_gzip_body(Reader& r) {
 
     Bytes out;
     out.reserve(orig_gz_size);
-    std::size_t sp = 0;
-    std::size_t ip = 0;
-    for (const auto& rec : recs) {
-        const std::size_t lit_n = rec.offset - out.size();
-        need(sp + lit_n <= skel.size(), "truncated gzip HBG1 skeleton");
-        out.insert(out.end(), skel.begin() + static_cast<std::ptrdiff_t>(sp),
-                   skel.begin() + static_cast<std::ptrdiff_t>(sp + lit_n));
-        sp += lit_n;
-        const Bytes rebuilt = halo::deflate_replay::reconstruct(
-            View(inflated).subspan(ip, rec.inflated_len), rec.recipe, rec.compressed);
-        need(rebuilt.size() == rec.compressed, "reconstructed gzip HBG1 deflate size mismatch");
-        out.insert(out.end(), rebuilt.begin(), rebuilt.end());
-        ip += rec.inflated_len;
+    if (recs.size() >= 4U) {
+        std::vector<std::size_t> inf_offs(recs.size(), 0U);
+        std::size_t acc = 0;
+        for (std::size_t i = 0; i < recs.size(); ++i) { inf_offs[i] = acc; acc += recs[i].inflated_len; }
+        std::vector<Bytes> rebuilt_parts(recs.size());
+        std::vector<std::exception_ptr> errs(recs.size(), nullptr);
+        const std::size_t hw = std::max<std::size_t>(1U, std::thread::hardware_concurrency());
+        const std::size_t nthreads = std::min<std::size_t>({recs.size(), hw, 32U});
+        std::vector<std::thread> pool;
+        pool.reserve(nthreads);
+        for (std::size_t t = 0; t < nthreads; ++t) {
+            pool.emplace_back([&, t]() {
+                for (std::size_t i = t; i < recs.size(); i += nthreads) {
+                    try {
+                        Bytes b = halo::deflate_replay::reconstruct(
+                            View(inflated).subspan(inf_offs[i], recs[i].inflated_len), recs[i].recipe, recs[i].compressed);
+                        need(b.size() == recs[i].compressed, "reconstructed gzip HBG1 deflate size mismatch");
+                        rebuilt_parts[i] = std::move(b);
+                    } catch (...) {
+                        errs[i] = std::current_exception();
+                    }
+                }
+            });
+        }
+        for (auto& th : pool) th.join();
+        for (std::size_t i = 0; i < recs.size(); ++i) if (errs[i]) std::rethrow_exception(errs[i]);
+        std::size_t sp = 0;
+        for (std::size_t i = 0; i < recs.size(); ++i) {
+            const std::size_t lit_n = recs[i].offset - out.size();
+            need(sp + lit_n <= skel.size(), "truncated gzip HBG1 skeleton");
+            out.insert(out.end(), skel.begin() + static_cast<std::ptrdiff_t>(sp),
+                       skel.begin() + static_cast<std::ptrdiff_t>(sp + lit_n));
+            sp += lit_n;
+            out.insert(out.end(), rebuilt_parts[i].begin(), rebuilt_parts[i].end());
+        }
+        out.insert(out.end(), skel.begin() + static_cast<std::ptrdiff_t>(sp), skel.end());
+    } else {
+        std::size_t sp = 0;
+        std::size_t ip = 0;
+        for (const auto& rec : recs) {
+            const std::size_t lit_n = rec.offset - out.size();
+            need(sp + lit_n <= skel.size(), "truncated gzip HBG1 skeleton");
+            out.insert(out.end(), skel.begin() + static_cast<std::ptrdiff_t>(sp),
+                       skel.begin() + static_cast<std::ptrdiff_t>(sp + lit_n));
+            sp += lit_n;
+            const Bytes rebuilt = halo::deflate_replay::reconstruct(
+                View(inflated).subspan(ip, rec.inflated_len), rec.recipe, rec.compressed);
+            need(rebuilt.size() == rec.compressed, "reconstructed gzip HBG1 deflate size mismatch");
+            out.insert(out.end(), rebuilt.begin(), rebuilt.end());
+            ip += rec.inflated_len;
+        }
+        out.insert(out.end(), skel.begin() + static_cast<std::ptrdiff_t>(sp), skel.end());
     }
-    out.insert(out.end(), skel.begin() + static_cast<std::ptrdiff_t>(sp), skel.end());
     need(out.size() == orig_gz_size, "reconstructed gzip HBG1 size mismatch");
     return out;
 }
