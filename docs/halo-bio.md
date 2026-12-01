@@ -34,8 +34,14 @@ HALO HPD1   ██▋                                         113.5 KB (15.2x lo
 
 - **RCSB `7b3b.cif.gz`:** **2.74× smaller** than the original `.cif.gz`, storing only **49 bytes** of deflate replay metadata to reproduce the exact original `.cif.gz` SHA-256.
 - **AlphaFold TP53 `.pdb`:** **2.87× smaller** than `gzip -9` (`19.6 KB`, exact byte/EOF restoration).
+- **Multi-Model Conformational Ensembles (2D Spatiotemporal Parallelogram Deltas + Periodic Topology Dedup):** Automatically aligns blocks to `MODEL` boundaries and picks the lowest-entropy pure-integer predictor (`(c[m][i]-c[m][i-1]) - (c[m-1][i]-c[m-1][i-1])`) across conformations — crushing real RCSB NMR / ensemble datasets **3.40×–3.99× smaller than `.pdb.gz`/`.cif.gz`** (`16×–17.5×` lossless, 100% SHA-256 exact `.gz` replay):
+  - `1d3z.cif.gz` (10-model Ubiquitin, `1.12 MB` raw / `272 KB` `.gz`) → **`68.0 KB`** (**3.99×** < `.gz`, **2.15×** < `zstd -19`)
+  - `2k39.cif.gz` (116-model Ubiquitin, `12.43 MB` raw / `2.75 MB` `.gz`) → **`709 KB`** (**3.87×** < `.gz`, **2.14×** < `zstd -19`)
+  - `2k39.pdb.gz` (116-model Ubiquitin, `11.63 MB` raw / `2.34 MB` `.gz`) → **`689 KB`** (**3.40×** < `.gz`, **1.56×** < `zstd -19`)
+  - `1xqq.pdb.gz` (128-model Ubiquitin, `12.82 MB` raw / `2.84 MB` `.gz`) → **`775 KB`** (**3.66×** < `.gz`, **1.56×** < `zstd -19`)
+  - `2n0a.cif.gz` (10-model α-Synuclein fibril, `1.89 MB` raw / `418 KB` `.gz`) → **`113.6 KB`** (**3.68×** < `.gz`, **2.50×** < `zstd -19`)
 - **Live slice query:** `halo bio-query --region A:100-102` decodes **1 / 4 blocks** without unpacking.
-- **9 / 9** tested RCSB PDB & AlphaFold DB v6 fixtures beat both `gzip -9` and `zstd -19`.
+- **15 / 15** tested RCSB PDB, AlphaFold DB v6, and multi-model conformational ensemble fixtures beat both `gzip -9` and `zstd -19`.
 
 ### 2. Single-Cell Transcriptomics (`HSC1` — `.mtx`, `.mtx.gz`)
 

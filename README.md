@@ -4,7 +4,7 @@
 
 ### Git for Model Weights — and an Archive That Stays Live for AI Agents
 
-**Zero-dependency, pure-integer C++20 lossless compression for AI model families (Safetensors & GGUF), DNA & genomics (FASTQ/Paired-End/VCF/GTF/BED/SAM/BAM), codebases, and live MCP agent access.**
+**Zero-dependency, pure-integer C++20 lossless compression for AI model families (Safetensors & GGUF), Bio-AI & genomics (3D proteins/ensembles, single-cell `.mtx`, MSAs, FASTQ/Paired-End/VCF/GTF/BED/SAM/BAM), zero-float deterministic LLM coding (`HDET2`/`HDET-CRT`), and live MCP agent access.**
 
 [![CI](https://github.com/thebasedcapital/halo/actions/workflows/ci.yml/badge.svg)](https://github.com/thebasedcapital/halo/actions/workflows/ci.yml)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus&logoColor=white)](#build-from-source-linux--macos)
@@ -35,10 +35,10 @@ Classical archives (`tar`, `zstd`, `zip`, `xz`) treat every file as an opaque bl
 **HALO treats storage as a live, typed, cryptographically verified object:**
 
 1. **Lossless Multi-Model Weight Vaults (`HSN2`/`HSN3` & `HGN2`/`HGD2`)** — Pack entire HuggingFace Safetensors or GGUF model families (base + SFT + DPO + reasoning distills + embeddings + Ollama blobs) into one `.halo` vault. HALO automatically discovers the lineage tree across shards and dtypes, saving **50%–63% (2.0×–2.7× lossless)** with **100% SHA-256 bit-exact restoration** and **zero Python**.
-2. **Lossless DNA & Genomics Archival (`HFQ1` / `HFQ1-PE`, `HVC1`, `HBG1` & `HBM1`)** — Auto-detects Illumina short-read & Paired-End (`R1+R2` `.fastq` & `.fastq.gz`), Oxford Nanopore long-read FASTQ, FASTA, 1000 Genomes multi-sample VCF (Durbin Dual-PBWT, `253×`), human `GFF3`/`GTF`/`BED`/`PAF` (`67×`), and reference-free `SAM`/`BAM` (`1.57×` smaller than `.bam` with zero external FASTA): **100% SHA-256 bit-exact restore** with Tabix/BAI-free genomic region querying (`halo bio-query` & MCP `bio_query`), zero-decode DNA k-mer search, and optional `LRC(16,12,6)` bit-rot healing.
+2. **Lossless Bio-AI & Genomics Suite (`HPD1`, `HSC1`, `HMS1`, `HFQ1`/`HFQ1-PE`, `HVC1`, `HBG1`, `HBM1`)** — One unified 7-codec zero-float registry covering **3D protein structures & multi-model conformational ensembles** (`.cif`/`.pdb`/`.gz`, `15.2×` on AlphaFold BRCA1, `3.40×–3.99×` smaller than RCSB `.pdb.gz`/`.cif.gz` across 116–128-model NMR ensembles via 2D spatiotemporal parallelogram deltas), **single-cell transcriptomics** (`.mtx`/`.mtx.gz`, `3.96×` smaller than 10x PBMC `.mtx.gz`), **MSAs** (`.a3m`/`.sto`/`.sto.gz`, `2.91×` smaller than Pfam `.sto.gz`), plus Illumina/ONT FASTQ, 1000G VCF (`253×`), GENCODE GTF/BED (`67×`), and reference-free SAM/BAM (`1.57×` smaller than `.bam`). **100% SHA-256 bit-exact restore** (including byte-exact `.gz`/BGZF replay), sidecar-free `halo bio-query` / MCP `bio_query`, and optional `LRC(16,12,6)` bit-rot healing.
 3. **Incremental `halo append` & Instant `halo lineage`** — Add a new fine-tune to an existing vault without repacking old models; inspect the full lineage DAG in **~3 ms** with zero bytes decoded.
-4. **Native AI Agent Access (`halo mcp`)** — Mount any `.halo` archive directly into **Claude Code, Codex, Cursor, Windsurf, Antigravity, or any MCP client**. Your agent lists, searches, regex-greps, substring-searches, semantically queries, runs genomic `bio_query`, and reads hash-verified line ranges (`halo:///path#L10-L40`) *without ever extracting the archive*.
-5. **Zero Dependencies. Pure Integer. Machine-Checkable.** — Everything (`HSN2/3`, `HGN2/D2`, `HFQ1`, `HVC1`, `HBG1`, `HBM1`, `HCM3/4`, `HDET2/HLN7`, `zstd`, `LZMA2`, `DEFLATE`, `BCJ`, `SHA-256/512`, `AES-256-GCM`, `Ed25519`, `LRC(16,12,6)`, `JSON`, `MCP`) is in-tree C++20 linking only `libc`/`libstdc++`. Zero `float`/`double` code tokens in any codec/decode path.
+4. **Native AI Agent Access (`halo mcp`)** — Mount any `.halo` archive directly into **Claude Code, Codex, Cursor, Windsurf, Antigravity, or any MCP client**. Your agent lists, searches, regex-greps, substring-searches, semantically queries, runs `bio_query`, and reads hash-verified line ranges (`halo:///path#L10-L40`) *without ever extracting the archive*.
+5. **Zero Dependencies. Pure Integer. Machine-Checkable.** — Everything (`HSN2/3`, `HGN2/D2`, `HPD1`, `HSC1`, `HMS1`, `HFQ1`, `HVC1`, `HBG1`, `HBM1`, `HCM3/4`, `HDET2/HDET-CRT/HLN7`, `zstd`, `LZMA2`, `DEFLATE`, `BCJ`, `SHA-256/512`, `AES-256-GCM`, `Ed25519`, `LRC(16,12,6)`, `JSON`, `MCP`) is in-tree C++20 linking only `libc`/`libstdc++`. Zero `float`/`double` code tokens in any codec/decode path — including **`HDET-CRT`**, an exact combinatorial mixed-limb CRT GEMM planner over non-contiguous scaled `INT8`/`FP8`/`FP6`/`FP4` alphabets (`base-13 E2M1`, mod-89 Karatsuba, 6-way SHA-256 verified on `SmolLM2-360M` & live CUDA).
 
 ---
 
@@ -128,6 +128,24 @@ HALO (HBM1 Pileup, no ref) █████████████████�
 | `1000G ALL.chrY.vcf.gz` *(byte-exact BGZF `.vcf.gz` replay)* | 5.66 MB `.gz` | 5.66 MB | 5.66 MB | 5.66 MB | **2.96 MB** (`HVC1`) | **1.91× smaller than `.vcf.gz`** | `64 µs` 0-decode idx; `34.8 ms` query |
 
 > **Tabix/BAI-free genomic querying & zero-decode k-mer search:** Every `HVC1` VCF/`.vcf.gz`, `HBG1` GTF/GFF3/BED, and `HBM1` SAM/BAM archive embeds an 8 MiB genomic interval directory (`5–64 µs`, `0 B` decoded via `--info` / MCP `info_only=true`). Region queries (`halo bio-query` or MCP `bio_query`) decode **only overlapping blocks** (e.g. `1/126` blocks on 1.05 GB GENCODE v47 = **99.2% skipped**; `1/51` blocks on 119 MB `.bam` = **98.0% skipped**, returning SAM lines without `samtools` or `.bai`; `1/24` blocks on 203 MB `chr22` VCF = **95.9% skipped**) with optional VCF sample projection (`--samples HG00096,HG00097`). For FASTQ/FASTA k-mer search, pack with `--substr-index` and query via `halo grep` or MCP `substring_search` with `bytes_decoded == 0`. *(Note: `SPRING` head-to-head uses lossless order-preserving `spring -c -l -t 8`; `spring`'s default non-`-l` reordering mode crashed with SIGSEGV under GCC 16.2.1.)*
+
+---
+
+### 3b. Bio-AI Suite (`HPD1` 3D Proteins & Ensembles, `HSC1` Single-Cell `.mtx`, `HMS1` MSAs) + `HDET-CRT`
+
+All 7 bio codecs share one zero-float substrate ([`native/halo_bio_common.hpp`](native/halo_bio_common.hpp)) and table-driven registry ([`native/halo_bio_registry.hpp`](native/halo_bio_registry.hpp)) — beating both `gzip -9` and `zstd -19` across **21/21** tested public Bio-AI datasets (15 single-structure/single-cell/MSA fixtures + 6 multi-model RCSB conformational ensembles) with **100% SHA-256 bit-exact `.gz` replay** and zero-unpack `bio-query`. Full plain-English walkthrough & CLI examples: [**`docs/halo-bio.md`**](docs/halo-bio.md).
+
+| Public Bio-AI Dataset | Raw / Orig `.gz` | `zstd -19` | **HALO** | Ratio / Live Query |
+|---|---:|---:|---:|---|
+| AlphaFold DB v6 Human BRCA1 (`.cif`, 14,550 atoms) | 1.73 MB raw | 269 KB | **113.5 KB** (`HPD1`) | **15.2× lossless** (`3.13× < gzip -9`, `2.37× < zstd -19`); `1/4` blocks on `--region A:100-102` |
+| RCSB `2k39.cif.gz` *(116-model Ubiquitin ensemble)* | 12.43 MB / 2.75 MB `.gz` | 1.52 MB | **709 KB** (`HPD1` 2D-Δ) | **3.87× < `.cif.gz`** (`2.14× < zstd`, `17.5×` lossless); exact `.cif.gz` SHA-256 |
+| RCSB `1xqq.pdb.gz` *(128-model Ubiquitin ensemble)* | 12.82 MB / 2.84 MB `.gz` | 1.21 MB | **775 KB** (`HPD1` 2D-Δ) | **3.66× < `.pdb.gz`** (`1.56× < zstd`, `16.5×` lossless); exact `.pdb.gz` SHA-256 |
+| RCSB `1d3z.cif.gz` *(10-model Ubiquitin ensemble)* | 1.12 MB / 272 KB `.gz` | 146 KB | **68.0 KB** (`HPD1` 2D-Δ) | **3.99× < `.cif.gz`** (`2.15× < zstd`, `16.4×` lossless); exact `.cif.gz` SHA-256 |
+| 10x Genomics PBMC 1k v3 (`.mtx.gz`, 2.50M nonzeros) | 29.5 MB / 9.30 MB `.gz` | 5.60 MB | **2.34 MB** (`HSC1`) | **3.96× < `.mtx.gz`** (`2.39× < zstd`); `+56 B` replay; `1/19` blocks on `--region col:1-1` |
+| Pfam PF00397 full (`.sto.gz`, 75,902 sequences) | 12.6 MB / 2.78 MB `.gz` | 1.19 MB | **956 KB** (`HMS1`) | **2.91× < `.sto.gz`** (`1.25× < zstd`); `+44 B` replay; `1/38` blocks on `--region seq:1-100` |
+| Mixed Bio-AI capsule (`BRCA1 + 10x + OpenFold` + LRC) | 5.04 MB raw | — | **948 KB** (`.halo`) | Self-healing LRC parity + live CLI/MCP `bio-query` across all 3 formats |
+
+> **`HDET-CRT` ([`native/halo_hdet_crt.cpp`](native/halo_hdet_crt.cpp)):** Zero-float combinatorial mixed-limb Chinese Remainder Theorem GEMM planner inspired by Mazumder, Calotoiu & Hoefler (ETH Zurich, Ozaki Scheme II) using **non-contiguous scaled OCP alphabets** (`FP4 E2M1` base-13 1-limb + mod-89 Karatsuba, `FP6 E3M2` up to mod 47, `FP8 E4M3` up to mod 71) — cutting `FP6` GEMMs by up to **47.1%**, `FP4` by **27.3%**, and `56-bit` `FP8` exact GEMMs to **12 single-limb GEMMs** (`−93.9%` vs naive), verified **6-way SHA-256 bit-identical** on `SmolLM2-360M` (`3f20e4f91291e8cf`) across CPU `int64`, live CUDA RTX 4000, and `INT8`/`FP8`/`FP6`/`FP4` CRT.
 
 ---
 
