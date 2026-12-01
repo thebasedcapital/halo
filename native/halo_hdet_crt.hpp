@@ -31,9 +31,13 @@ struct CrtChannel {
     std::uint32_t prime_base = 0;   // Underlying prime p
     LimbMethod method = LimbMethod::SingleLimb;
     std::uint32_t gemm_cost = 1;    // 1, 3, or 4 low-precision GEMMs
-    std::int32_t limb_max = 0;      // Max |limb| (exact in Format)
-    std::int32_t sum_limb_max = 0;  // Max |a0+a1| for Karatsuba (also exact in Format)
-    std::int32_t radix_b = 1;       // Balanced base B for 2-limb channels
+    std::uint8_t scale_shift = 0;   // Exact power-of-2 operand scale 2^scale_shift (0 for INT8; 1/4/9 for FP4/FP6/FP8)
+    std::int32_t limb_max = 0;      // Max |limb| (exact in scaled Format)
+    std::int32_t sum_limb_max = 0;  // Max |a0+a1| for Karatsuba (also exact in scaled Format)
+    std::int32_t radix_b = 1;       // Radix B for 2-limb channels: lut_d0[r] + B * lut_d1[r] == r (mod modulus)
+    // Precomputed O(1) modular residue lookup tables (size == modulus for lut_d0; also for lut_d1 when 2-limb).
+    std::vector<std::int32_t> lut_d0;
+    std::vector<std::int32_t> lut_d1;
 };
 
 struct CrtScheme {
@@ -54,11 +58,15 @@ struct CrtScheme {
 [[nodiscard]] const char* format_name(Format fmt) noexcept;
 
 // Pure-integer bit-exact OCP format representability checks (zero floats).
-// Returns true iff integer `v` has an exact zero-rounding encoding in `fmt`.
+// When scale_shift > 0, checks whether v * 2^-scale_shift has an exact zero-rounding
+// hardware encoding in `fmt` (e.g. scale_shift=1 maps FP4 E2M1 to exact integers in [-12,12]).
+[[nodiscard]] bool format_represents_exact_scaled_int(Format fmt, std::uint8_t scale_shift, std::int32_t v) noexcept;
 [[nodiscard]] bool format_represents_exact_int(Format fmt, std::int32_t v) noexcept;
 
 // Pure-integer OCP FP8 E4M3FN / FP6 E3M2 / FP4 E2M1 exact integer encode & decode.
-// Throws std::runtime_error if `v` is not exactly representable.
+// Throws std::runtime_error if `v` is not exactly representable at 2^-scale_shift.
+[[nodiscard]] std::uint8_t encode_exact_scaled_int_bits(Format fmt, std::uint8_t scale_shift, std::int32_t v);
+[[nodiscard]] std::int32_t decode_exact_scaled_int_bits(Format fmt, std::uint8_t scale_shift, std::uint8_t bits) noexcept;
 [[nodiscard]] std::uint8_t encode_exact_int_bits(Format fmt, std::int32_t v);
 [[nodiscard]] std::int32_t decode_exact_int_bits(Format fmt, std::uint8_t bits) noexcept;
 

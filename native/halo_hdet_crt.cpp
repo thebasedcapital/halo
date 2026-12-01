@@ -45,15 +45,6 @@ __extension__ typedef unsigned __int128 uint128_t;
     return static_cast<std::uint32_t>(r < 0 ? r + static_cast<std::int64_t>(m) : r);
 }
 
-[[nodiscard]] std::int32_t centered_residue(std::int64_t v, std::uint32_t m, std::int32_t limb_max) noexcept {
-    const std::uint32_t r = mod_pos_i64(v, m);
-    const std::uint32_t half = m / 2u;
-    if (r <= half && static_cast<std::int32_t>(r) <= limb_max) {
-        return static_cast<std::int32_t>(r);
-    }
-    return static_cast<std::int32_t>(static_cast<std::int64_t>(r) - static_cast<std::int64_t>(m));
-}
-
 [[nodiscard]] std::uint32_t mod_inv(std::uint32_t a, std::uint32_t m) {
     std::int64_t t = 0, newt = 1;
     std::int64_t r = static_cast<std::int64_t>(m);
@@ -72,24 +63,20 @@ __extension__ typedef unsigned __int128 uint128_t;
     return static_cast<std::uint32_t>(t);
 }
 
-[[nodiscard]] std::int32_t format_contiguous_max(Format fmt) noexcept {
-    switch (fmt) {
-        case Format::INT8:     return 127;
-        case Format::FP8_E4M3: return 16;
-        case Format::FP6_E3M2: return 8;
-        case Format::FP4_E2M1: return 4;
-    }
-    return 4;
+[[nodiscard]] std::uint32_t mod_pos_i128(int128_t v, std::uint32_t m) noexcept {
+    const int128_t mm = static_cast<int128_t>(m);
+    const int128_t r = v % mm;
+    return static_cast<std::uint32_t>(r < 0 ? r + mm : r);
 }
 
-[[nodiscard]] std::int32_t format_contiguous_min(Format fmt) noexcept {
+[[nodiscard]] std::uint8_t format_native_scale_shift(Format fmt) noexcept {
     switch (fmt) {
-        case Format::INT8:     return -128;
-        case Format::FP8_E4M3: return -16;
-        case Format::FP6_E3M2: return -8;
-        case Format::FP4_E2M1: return -4;
+        case Format::INT8:     return 0u;
+        case Format::FP8_E4M3: return 9u;  // Maps all 240 finite OCP E4M3FN values to exact integers (subnormal 2^-9 -> 1)
+        case Format::FP6_E3M2: return 4u;  // Maps all 63 finite OCP E3M2 values to exact integers [-448, 448]
+        case Format::FP4_E2M1: return 1u;  // Maps all 15 finite OCP E2M1 values to exact integers [-12, 12] (base-13 cover)
     }
-    return -4;
+    return 0u;
 }
 
 [[nodiscard]] unsigned format_radix_bits(Format fmt) noexcept {
@@ -109,33 +96,6 @@ __extension__ typedef unsigned __int128 uint128_t;
         if (n % d == 0u) return false;
     }
     return true;
-}
-
-// Decompose signed integer r into balanced two-limb digits r = d0 + B * d1
-// with |d0|, |d1| <= limb_max. Throws if outside representable range.
-void split_balanced_two_limb(
-    std::int32_t r,
-    std::int32_t radix_b,
-    std::int32_t limb_max,
-    std::int32_t& d0_out,
-    std::int32_t& d1_out
-) {
-    // Round r / B to nearest integer so remainder d0 in [-floor(B/2), ceil(B/2)].
-    const std::int32_t half = radix_b / 2;
-    std::int32_t q = 0;
-    if (r >= 0) {
-        q = (r + half) / radix_b;
-    } else {
-        q = -((-r + half) / radix_b);
-    }
-    std::int32_t rem = r - q * radix_b;
-    if (rem > limb_max) { rem -= radix_b; ++q; }
-    if (rem < -limb_max) { rem += radix_b; --q; }
-    if (rem < -limb_max || rem > limb_max || q < -limb_max || q > limb_max) {
-        throw std::runtime_error("HDET-CRT: balanced two-limb split out of bounds");
-    }
-    d0_out = rem;
-    d1_out = q;
 }
 
 // Compute round_scaled_q8_24 bit-identically to halo_hdet1_int.cpp:360.
@@ -164,9 +124,11 @@ void split_balanced_two_limb(
 }
 
 // Compute dot product of two integer vectors while verifying every operand encodes
-// exactly in `fmt` and the running partial sum never reaches 2^acc_exact_bits.
+// exactly in `fmt` (at exponent bias 2^-scale_shift) and the running partial sum
+// never reaches 2^acc_exact_bits.
 [[nodiscard]] std::int64_t verified_lowp_dot(
     Format fmt,
+    std::uint8_t scale_shift,
     unsigned acc_exact_bits,
     const std::int32_t* u,
     const std::int32_t* v,
@@ -181,10 +143,10 @@ void split_balanced_two_limb(
         std::int32_t a = u[i];
         std::int32_t b = v[i];
         if (verify_format_bits) {
-            const std::uint8_t ab = encode_exact_int_bits(fmt, a);
-            const std::uint8_t bb = encode_exact_int_bits(fmt, b);
-            a = decode_exact_int_bits(fmt, ab);
-            b = decode_exact_int_bits(fmt, bb);
+            const std::uint8_t ab = encode_exact_scaled_int_bits(fmt, scale_shift, a);
+            const std::uint8_t bb = encode_exact_scaled_int_bits(fmt, scale_shift, b);
+            a = decode_exact_scaled_int_bits(fmt, scale_shift, ab);
+            b = decode_exact_scaled_int_bits(fmt, scale_shift, bb);
             if (a != u[i] || b != v[i]) {
                 throw std::runtime_error("HDET-CRT: format roundtrip precision loss detected");
             }
@@ -195,6 +157,140 @@ void split_balanced_two_limb(
         }
     }
     return sum;
+}
+
+// Enumerate all exact signed integers v in [-cap, cap] representable by (fmt, scale_shift),
+// sorted by ascending |v| so minimum-magnitude covers are always preferred.
+[[nodiscard]] std::vector<std::int32_t> build_exact_alphabet(Format fmt, std::uint8_t scale_shift, std::int32_t cap) {
+    std::vector<std::int32_t> vals;
+    if (fmt == Format::INT8) {
+        const std::int32_t lo = std::max<std::int32_t>(-128, -cap);
+        const std::int32_t hi = std::min<std::int32_t>(127, cap);
+        vals.reserve(static_cast<std::size_t>(hi - lo + 1));
+        for (std::int32_t v = lo; v <= hi; ++v) vals.push_back(v);
+    } else {
+        const unsigned max_bits = (fmt == Format::FP8_E4M3) ? 256u : ((fmt == Format::FP6_E3M2) ? 64u : 16u);
+        vals.reserve(max_bits);
+        for (unsigned bits = 0u; bits < max_bits; ++bits) {
+            if (fmt == Format::FP8_E4M3 && ((bits & 0x7fu) == 0x7fu)) continue;  // NaN
+            const std::int32_t v = decode_exact_scaled_int_bits(fmt, scale_shift, static_cast<std::uint8_t>(bits));
+            if (v < -cap || v > cap) continue;
+            if (!format_represents_exact_scaled_int(fmt, scale_shift, v)) continue;
+            // Ensure decoding actually matches exact integer (skip sub-integer fractions when scale_shift < native).
+            if (encode_exact_scaled_int_bits(fmt, scale_shift, v) != static_cast<std::uint8_t>(bits) && v != 0) {
+                continue;
+            }
+            vals.push_back(v);
+        }
+        std::sort(vals.begin(), vals.end());
+        vals.erase(std::unique(vals.begin(), vals.end()), vals.end());
+    }
+    std::sort(vals.begin(), vals.end(), [](std::int32_t a, std::int32_t b) {
+        const std::int32_t aa = (a < 0) ? -a : a;
+        const std::int32_t bb = (b < 0) ? -b : b;
+        if (aa != bb) return aa < bb;
+        return a < b;
+    });
+    return vals;
+}
+
+// Build single-limb modular cover lut_d0[r] == v in A with v == r (mod m).
+[[nodiscard]] bool try_build_single_limb_lut(
+    std::uint32_t m,
+    const std::vector<std::int32_t>& alphabet,
+    std::vector<std::int32_t>& lut_out,
+    std::int32_t& max_abs_out
+) {
+    constexpr std::int32_t kUnset = std::numeric_limits<std::int32_t>::min();
+    lut_out.assign(m, kUnset);
+    std::uint32_t filled = 0u;
+    std::int32_t max_abs = 0;
+    for (const std::int32_t v : alphabet) {
+        const std::uint32_t r = mod_pos_i64(v, m);
+        if (lut_out[r] == kUnset) {
+            lut_out[r] = v;
+            const std::int32_t av = (v < 0) ? -v : v;
+            if (av > max_abs) max_abs = av;
+            if (++filled == m) {
+                max_abs_out = max_abs;
+                return true;
+            }
+        }
+    }
+    lut_out.clear();
+    return false;
+}
+
+// Build 2-limb modular cover (lut_d0[r] + B * lut_d1[r] == r mod m) from explicit candidate pairs.
+[[nodiscard]] bool try_build_two_limb_lut_from_pairs(
+    std::uint32_t m,
+    std::int32_t B,
+    const std::vector<std::pair<std::int32_t, std::int32_t>>& pairs,
+    std::vector<std::int32_t>& d0_out,
+    std::vector<std::int32_t>& d1_out,
+    std::int32_t& limb_max_out,
+    std::int32_t& sum_max_out
+) {
+    constexpr std::int32_t kUnset = std::numeric_limits<std::int32_t>::min();
+    d0_out.assign(m, kUnset);
+    d1_out.assign(m, kUnset);
+    std::uint32_t filled = 0u;
+    std::int32_t lmax = 0;
+    std::int32_t smax = 0;
+    for (const auto& [a, b] : pairs) {
+        const std::uint32_t r = mod_pos_i64(static_cast<std::int64_t>(a) + static_cast<std::int64_t>(B) * static_cast<std::int64_t>(b), m);
+        if (d0_out[r] == kUnset) {
+            d0_out[r] = a;
+            d1_out[r] = b;
+            const std::int32_t aa = (a < 0) ? -a : a;
+            const std::int32_t bb = (b < 0) ? -b : b;
+            const std::int32_t ss = ((a + b) < 0) ? -(a + b) : (a + b);
+            if (aa > lmax) lmax = aa;
+            if (bb > lmax) lmax = bb;
+            if (ss > smax) smax = ss;
+            if (++filled == m) {
+                limb_max_out = lmax;
+                sum_max_out = smax;
+                return true;
+            }
+        }
+    }
+    d0_out.clear();
+    d1_out.clear();
+    return false;
+}
+
+// Fast analytic balanced two-limb LUT builder when [-limb_max, limb_max] is contiguous in A.
+[[nodiscard]] bool try_build_balanced_two_limb_lut(
+    std::uint32_t m,
+    std::int32_t radix_b,
+    std::int32_t limb_max,
+    std::vector<std::int32_t>& d0_out,
+    std::vector<std::int32_t>& d1_out
+) {
+    const std::int64_t max_r = static_cast<std::int64_t>(limb_max) + static_cast<std::int64_t>(radix_b) * static_cast<std::int64_t>(limb_max);
+    if (static_cast<std::int64_t>(m / 2u) > max_r) return false;
+    d0_out.resize(m);
+    d1_out.resize(m);
+    const std::int32_t half_m = static_cast<std::int32_t>(m / 2u);
+    const std::int32_t half_b = radix_b / 2;
+    for (std::uint32_t r = 0u; r < m; ++r) {
+        const std::int32_t s = (static_cast<std::int32_t>(r) <= half_m)
+            ? static_cast<std::int32_t>(r)
+            : (static_cast<std::int32_t>(r) - static_cast<std::int32_t>(m));
+        std::int32_t q = (s >= 0) ? ((s + half_b) / radix_b) : (-((-s + half_b) / radix_b));
+        std::int32_t rem = s - q * radix_b;
+        if (rem > limb_max) { rem -= radix_b; ++q; }
+        if (rem < -limb_max) { rem += radix_b; --q; }
+        if (rem < -limb_max || rem > limb_max || q < -limb_max || q > limb_max) {
+            d0_out.clear();
+            d1_out.clear();
+            return false;
+        }
+        d0_out[r] = rem;
+        d1_out[r] = q;
+    }
+    return true;
 }
 
 }  // namespace
@@ -209,38 +305,68 @@ const char* format_name(Format fmt) noexcept {
     return "UNKNOWN";
 }
 
-bool format_represents_exact_int(Format fmt, std::int32_t v) noexcept {
+bool format_represents_exact_scaled_int(Format fmt, std::uint8_t scale_shift, std::int32_t v) noexcept {
     if (fmt == Format::INT8) {
-        return v >= -128 && v <= 127;
+        return scale_shift == 0u && v >= -128 && v <= 127;
     }
     const std::uint32_t mag = (v < 0) ? static_cast<std::uint32_t>(-static_cast<std::int64_t>(v))
                                       : static_cast<std::uint32_t>(v);
     if (mag == 0u) return true;
     const unsigned msb = 31u - static_cast<unsigned>(std::countl_zero(mag));
     if (fmt == Format::FP8_E4M3) {
-        // OCP E4M3FN: bias=7, max finite exponent e=15 (unbiased 8), mantissa 3 bits,
-        // max finite value is 448 (e=15, m=6; m=7 is NaN).
-        if (msb > 8u || mag > 448u) return false;
-        if (msb <= 3u) return true;  // 1..15 exact
+        // OCP E4M3FN: bias=7, mant=3, subnormal unit = 2^-9, max finite = 448 = 7 * 2^6.
+        // Scaled by 2^s: exact integers have smallest unit 2^(s-9), max = 448 * 2^s.
+        if (scale_shift > 9u) return false;
+        const std::uint64_t max_mag = std::uint64_t{448} << scale_shift;
+        if (mag > max_mag) return false;
+        // Normal range: unbiased exp in [-6, 8] => scaled msb in [s-6, s+8].
+        // Subnormal range: m * 2^(s-9) for m in 1..7 (only integer when s >= 9 or divisible).
+        const int scaled_e = static_cast<int>(msb) - static_cast<int>(scale_shift) + 7;
+        if (scaled_e <= 0) {
+            // Subnormal: mag must equal m * 2^(s-9) with m in 1..7.
+            const unsigned sub_shift = 9u - scale_shift;
+            if (sub_shift >= 32u) return false;
+            return ((mag & ((1u << sub_shift) - 1u)) == 0u) && ((mag >> sub_shift) <= 7u);
+        }
+        if (scaled_e > 15) return false;
+        if (msb <= 3u) return true;
         const unsigned low_bits = msb - 3u;
-        return (mag & ((1u << low_bits) - 1u)) == 0u;
+        if ((mag & ((1u << low_bits) - 1u)) != 0u) return false;
+        const unsigned mant = (mag >> low_bits) & 0x07u;
+        if (scaled_e == 15 && mant == 7u) return false;  // NaN
+        return true;
     }
     if (fmt == Format::FP6_E3M2) {
-        // OCP E3M2: bias=3, e in [1..7] (unbiased -2..4), mantissa 2 bits, max 28.
-        if (msb > 4u || mag > 28u) return false;
-        if (msb <= 2u) return true;  // 1..7 exact
+        // OCP E3M2: bias=3, mant=2, subnormal unit = 2^-4, max finite = 28 = 7 * 2^2.
+        if (scale_shift > 4u) return false;
+        const std::uint64_t max_mag = std::uint64_t{28} << scale_shift;
+        if (mag > max_mag) return false;
+        const int scaled_e = static_cast<int>(msb) - static_cast<int>(scale_shift) + 3;
+        if (scaled_e <= 0) {
+            const unsigned sub_shift = 4u - scale_shift;
+            return ((mag & ((1u << sub_shift) - 1u)) == 0u) && ((mag >> sub_shift) <= 3u);
+        }
+        if (scaled_e > 7) return false;
+        if (msb <= 2u) return true;
         const unsigned low_bits = msb - 2u;
         return (mag & ((1u << low_bits) - 1u)) == 0u;
     }
     if (fmt == Format::FP4_E2M1) {
-        // OCP E2M1: exact integers are 0, +-1, +-2, +-3, +-4, +-6.
-        return mag <= 4u || mag == 6u;
+        // OCP E2M1: bias=1, mant=1, subnormal unit = 2^-1, max finite = 6.
+        if (scale_shift > 1u) return false;
+        if (scale_shift == 0u) return mag <= 4u || mag == 6u;
+        // scale_shift == 1: {0, 1, 2, 3, 4, 6, 8, 12}
+        return mag <= 4u || mag == 6u || mag == 8u || mag == 12u;
     }
     return false;
 }
 
-std::uint8_t encode_exact_int_bits(Format fmt, std::int32_t v) {
-    if (!format_represents_exact_int(fmt, v)) {
+bool format_represents_exact_int(Format fmt, std::int32_t v) noexcept {
+    return format_represents_exact_scaled_int(fmt, 0u, v);
+}
+
+std::uint8_t encode_exact_scaled_int_bits(Format fmt, std::uint8_t scale_shift, std::int32_t v) {
+    if (!format_represents_exact_scaled_int(fmt, scale_shift, v)) {
         throw std::runtime_error("HDET-CRT: integer not exactly representable in target low-precision format");
     }
     if (fmt == Format::INT8) {
@@ -252,28 +378,42 @@ std::uint8_t encode_exact_int_bits(Format fmt, std::int32_t v) {
     if (mag == 0u) return 0u;
     const unsigned msb = 31u - static_cast<unsigned>(std::countl_zero(mag));
     if (fmt == Format::FP8_E4M3) {
-        const std::uint8_t exp = static_cast<std::uint8_t>(msb + 7u);
+        const int scaled_e = static_cast<int>(msb) - static_cast<int>(scale_shift) + 7;
+        if (scaled_e <= 0) {
+            const std::uint8_t mant = static_cast<std::uint8_t>((mag >> (9u - scale_shift)) & 0x07u);
+            return static_cast<std::uint8_t>((sign << 7u) | mant);
+        }
+        const std::uint8_t exp = static_cast<std::uint8_t>(scaled_e);
         const std::uint8_t mant = (msb <= 3u)
             ? static_cast<std::uint8_t>((mag << (3u - msb)) & 0x07u)
             : static_cast<std::uint8_t>((mag >> (msb - 3u)) & 0x07u);
         return static_cast<std::uint8_t>((sign << 7u) | (exp << 3u) | mant);
     }
     if (fmt == Format::FP6_E3M2) {
-        const std::uint8_t exp = static_cast<std::uint8_t>(msb + 3u);
+        const int scaled_e = static_cast<int>(msb) - static_cast<int>(scale_shift) + 3;
+        if (scaled_e <= 0) {
+            const std::uint8_t mant = static_cast<std::uint8_t>((mag >> (4u - scale_shift)) & 0x03u);
+            return static_cast<std::uint8_t>((sign << 5u) | mant);
+        }
+        const std::uint8_t exp = static_cast<std::uint8_t>(scaled_e);
         const std::uint8_t mant = (msb <= 2u)
             ? static_cast<std::uint8_t>((mag << (2u - msb)) & 0x03u)
             : static_cast<std::uint8_t>((mag >> (msb - 2u)) & 0x03u);
         return static_cast<std::uint8_t>((sign << 5u) | (exp << 2u) | mant);
     }
     // FP4_E2M1: sign(1) | exp(2, bias=1) | mant(1)
-    const std::uint8_t exp = static_cast<std::uint8_t>(msb + 1u);
+    const int scaled_e = static_cast<int>(msb) - static_cast<int>(scale_shift) + 1;
+    if (scaled_e <= 0) {
+        return static_cast<std::uint8_t>((sign << 3u) | 0x01u);  // subnormal 0.5 * 2^1 = 1
+    }
+    const std::uint8_t exp = static_cast<std::uint8_t>(scaled_e);
     const std::uint8_t mant = (msb <= 1u)
         ? static_cast<std::uint8_t>((mag << (1u - msb)) & 0x01u)
         : static_cast<std::uint8_t>((mag >> (msb - 1u)) & 0x01u);
     return static_cast<std::uint8_t>((sign << 3u) | (exp << 1u) | mant);
 }
 
-std::int32_t decode_exact_int_bits(Format fmt, std::uint8_t bits) noexcept {
+std::int32_t decode_exact_scaled_int_bits(Format fmt, std::uint8_t scale_shift, std::uint8_t bits) noexcept {
     if (fmt == Format::INT8) {
         return static_cast<std::int32_t>(static_cast<std::int8_t>(bits));
     }
@@ -281,38 +421,68 @@ std::int32_t decode_exact_int_bits(Format fmt, std::uint8_t bits) noexcept {
         const bool neg = (bits >> 7u) != 0u;
         const unsigned exp = (bits >> 3u) & 0x0fu;
         const unsigned mant = bits & 0x07u;
-        if (exp == 0u) return 0;  // subnormals are < 1, never integer
-        const int unbiased = static_cast<int>(exp) - 7;
-        if (unbiased < 0) return 0;
+        if (exp == 0u) {
+            if (scale_shift < 9u) return 0;
+            const std::int32_t mag = static_cast<std::int32_t>(mant << (scale_shift - 9u));
+            return neg ? -mag : mag;
+        }
+        const int shift = static_cast<int>(exp) - 10 + static_cast<int>(scale_shift);
         const std::uint32_t sig = 8u | mant;
-        const std::int32_t mag = (unbiased >= 3)
-            ? static_cast<std::int32_t>(sig << static_cast<unsigned>(unbiased - 3))
-            : static_cast<std::int32_t>(sig >> static_cast<unsigned>(3 - unbiased));
+        if (shift < 0) {
+            const unsigned rsh = static_cast<unsigned>(-shift);
+            if (rsh >= 4u || (sig & ((1u << rsh) - 1u)) != 0u) return 0;
+            const std::int32_t mag = static_cast<std::int32_t>(sig >> rsh);
+            return neg ? -mag : mag;
+        }
+        const std::int32_t mag = static_cast<std::int32_t>(sig << static_cast<unsigned>(shift));
         return neg ? -mag : mag;
     }
     if (fmt == Format::FP6_E3M2) {
         const bool neg = ((bits >> 5u) & 1u) != 0u;
         const unsigned exp = (bits >> 2u) & 0x07u;
         const unsigned mant = bits & 0x03u;
-        if (exp == 0u) return 0;
-        const int unbiased = static_cast<int>(exp) - 3;
-        if (unbiased < 0) return 0;
+        if (exp == 0u) {
+            if (scale_shift < 4u) return 0;
+            const std::int32_t mag = static_cast<std::int32_t>(mant << (scale_shift - 4u));
+            return neg ? -mag : mag;
+        }
+        const int shift = static_cast<int>(exp) - 5 + static_cast<int>(scale_shift);
         const std::uint32_t sig = 4u | mant;
-        const std::int32_t mag = (unbiased >= 2)
-            ? static_cast<std::int32_t>(sig << static_cast<unsigned>(unbiased - 2))
-            : static_cast<std::int32_t>(sig >> static_cast<unsigned>(2 - unbiased));
+        if (shift < 0) {
+            const unsigned rsh = static_cast<unsigned>(-shift);
+            if (rsh >= 3u || (sig & ((1u << rsh) - 1u)) != 0u) return 0;
+            const std::int32_t mag = static_cast<std::int32_t>(sig >> rsh);
+            return neg ? -mag : mag;
+        }
+        const std::int32_t mag = static_cast<std::int32_t>(sig << static_cast<unsigned>(shift));
         return neg ? -mag : mag;
     }
     const bool neg = ((bits >> 3u) & 1u) != 0u;
     const unsigned exp = (bits >> 1u) & 0x03u;
     const unsigned mant = bits & 0x01u;
-    if (exp == 0u) return 0;
-    const int unbiased = static_cast<int>(exp) - 1;
+    if (exp == 0u) {
+        if (scale_shift < 1u) return 0;
+        const std::int32_t mag = static_cast<std::int32_t>(mant << (scale_shift - 1u));
+        return neg ? -mag : mag;
+    }
+    const int shift = static_cast<int>(exp) - 2 + static_cast<int>(scale_shift);
     const std::uint32_t sig = 2u | mant;
-    const std::int32_t mag = (unbiased >= 1)
-        ? static_cast<std::int32_t>(sig << static_cast<unsigned>(unbiased - 1))
-        : static_cast<std::int32_t>(sig >> static_cast<unsigned>(1 - unbiased));
+    if (shift < 0) {
+        const unsigned rsh = static_cast<unsigned>(-shift);
+        if (rsh >= 2u || (sig & ((1u << rsh) - 1u)) != 0u) return 0;
+        const std::int32_t mag = static_cast<std::int32_t>(sig >> rsh);
+        return neg ? -mag : mag;
+    }
+    const std::int32_t mag = static_cast<std::int32_t>(sig << static_cast<unsigned>(shift));
     return neg ? -mag : mag;
+}
+
+std::uint8_t encode_exact_int_bits(Format fmt, std::int32_t v) {
+    return encode_exact_scaled_int_bits(fmt, 0u, v);
+}
+
+std::int32_t decode_exact_int_bits(Format fmt, std::uint8_t bits) noexcept {
+    return decode_exact_scaled_int_bits(fmt, 0u, bits);
 }
 
 CrtScheme solve_crt_scheme(
@@ -336,65 +506,199 @@ CrtScheme solve_crt_scheme(
     // Maximum limb value such that K * L^2 < 2^acc_exact_bits (guaranteed zero rounding).
     const std::uint64_t acc_cap = (std::uint64_t{1} << acc_exact_bits) - 1u;
     const std::int32_t acc_limb_cap = static_cast<std::int32_t>(isqrt_u64(acc_cap / static_cast<std::uint64_t>(inner_dim)));
-    const std::int32_t fmt_pos_max = format_contiguous_max(fmt);
-    const std::int32_t fmt_neg_min = format_contiguous_min(fmt);
-    const std::int32_t l_single = std::min(fmt_pos_max, acc_limb_cap);
-    if (l_single < 2) {
+    const std::uint8_t scale_shift = format_native_scale_shift(fmt);
+    const std::vector<std::int32_t> alphabet = build_exact_alphabet(fmt, scale_shift, acc_limb_cap);
+    if (alphabet.size() < 5u) {
         throw std::runtime_error("HDET-CRT: accumulator exactness too tight for inner_dim");
     }
 
-    // Max modulus achievable per limb method:
-    // 1. Single-limb (cost 1): centered residues in [-l_single, l_single] (or [-128, 127] for INT8 m=256).
-    const std::uint32_t m_max_1 = (fmt == Format::INT8 && acc_limb_cap >= 128)
-        ? 256u
-        : static_cast<std::uint32_t>(2 * l_single + (fmt_neg_min < -fmt_pos_max ? 2 : 1));
-    // 2. Two-limb Karatsuba (cost 3): |d0|, |d1| <= l_k and |d0+d1| <= l_single -> l_k = l_single / 2.
-    const std::int32_t l_kar = l_single / 2;
-    const std::int32_t b_kar = 2 * l_kar + 1;
-    const std::int32_t max_r_kar = (l_kar >= 1) ? (l_kar + b_kar * l_kar) : 0;
-    const std::uint32_t m_max_kar = (max_r_kar >= 1) ? static_cast<std::uint32_t>(2 * max_r_kar + 1) : 0u;
-    // 3. Two-limb Schoolbook (cost 4): |d0|, |d1| <= l_single, B = 2*l_single + 1.
-    const std::int32_t b_sch = 2 * l_single + 1;
-    const std::int32_t max_r_sch = l_single + b_sch * l_single;
-    const std::uint32_t m_max_sch = static_cast<std::uint32_t>(std::min<std::int64_t>(2048, 2 * static_cast<std::int64_t>(max_r_sch) + 1));
+    // Fast membership lookup for exact non-contiguous scaled alphabet (bounded by acc_limb_cap).
+    const std::int32_t max_alpha_abs = [&]() {
+        std::int32_t mx = 0;
+        for (std::int32_t v : alphabet) {
+            const std::int32_t av = (v < 0) ? -v : v;
+            if (av > mx) mx = av;
+        }
+        return mx;
+    }();
+    std::vector<std::uint8_t> in_alpha(static_cast<std::size_t>(2 * max_alpha_abs + 1), 0u);
+    for (std::int32_t v : alphabet) {
+        in_alpha[static_cast<std::size_t>(v + max_alpha_abs)] = 1u;
+    }
+    auto has_val = [&](std::int32_t v) -> bool {
+        return v >= -max_alpha_abs && v <= max_alpha_abs &&
+               in_alpha[static_cast<std::size_t>(v + max_alpha_abs)] != 0u;
+    };
 
-    const std::uint32_t global_m_max = std::max({m_max_1, m_max_kar, m_max_sch});
+    // Contiguous symmetric bound [-c_max, c_max] inside alphabet (for fast analytic 2-limb fallback).
+    std::int32_t c_max = 0;
+    while (has_val(c_max + 1) && has_val(-(c_max + 1))) ++c_max;
+    const std::int32_t l_kar_cont = c_max / 2;
+    const std::int32_t b_kar_cont = 2 * l_kar_cont + 1;
+    const std::uint32_t m_max_kar_cont = (l_kar_cont >= 1)
+        ? static_cast<std::uint32_t>(2 * (l_kar_cont + b_kar_cont * l_kar_cont) + 1)
+        : 0u;
+    const std::int32_t b_sch_cont = 2 * c_max + 1;
+    const std::uint32_t m_max_sch_cont = static_cast<std::uint32_t>(
+        std::min<std::int64_t>(2048, 2 * (static_cast<std::int64_t>(c_max) + static_cast<std::int64_t>(b_sch_cont) * c_max) + 1));
 
-    // Build mutually-exclusive prime-power groups (one group per base prime p <= global_m_max).
-    // Within each group, keep only Pareto-optimal (cost, largest modulus p^e) options.
+    // Precompute exact 1-limb non-contiguous modular cover table for m in [3..256].
+    std::array<std::int32_t, 257> single_max_abs{};
+    single_max_abs.fill(-1);
+    std::uint32_t m_max_1 = 0u;
+    std::vector<std::int32_t> tmp_lut;
+    const std::uint32_t scan_m1 = static_cast<std::uint32_t>(std::min<std::size_t>(256u, alphabet.size()));
+    for (std::uint32_t m = 3u; m <= scan_m1; ++m) {
+        std::int32_t mx = 0;
+        if (try_build_single_limb_lut(m, alphabet, tmp_lut, mx)) {
+            single_max_abs[m] = mx;
+            m_max_1 = m;
+        }
+    }
+
+    // For narrow formats (FP4 E2M1: 15 values -> 225 pairs!), precompute exact non-contiguous
+    // Karatsuba (a,b in A with a+b in A) and Schoolbook (a,b in A) pair lists sorted by magnitude.
+    std::vector<std::pair<std::int32_t, std::int32_t>> fp4_kar_pairs;
+    std::vector<std::pair<std::int32_t, std::int32_t>> fp4_sch_pairs;
+    if (fmt == Format::FP4_E2M1) {
+        for (std::int32_t a : alphabet) {
+            for (std::int32_t b : alphabet) {
+                fp4_sch_pairs.emplace_back(a, b);
+                if (has_val(a + b)) fp4_kar_pairs.emplace_back(a, b);
+            }
+        }
+        auto pair_cmp = [](const std::pair<std::int32_t, std::int32_t>& x,
+                           const std::pair<std::int32_t, std::int32_t>& y) {
+            const int ax = std::max(std::abs(x.first), std::abs(x.second));
+            const int ay = std::max(std::abs(y.first), std::abs(y.second));
+            if (ax != ay) return ax < ay;
+            return (std::abs(x.first) + std::abs(x.second)) < (std::abs(y.first) + std::abs(y.second));
+        };
+        std::sort(fp4_kar_pairs.begin(), fp4_kar_pairs.end(), pair_cmp);
+        std::sort(fp4_sch_pairs.begin(), fp4_sch_pairs.end(), pair_cmp);
+    }
+
+    const std::uint32_t global_m_max = (fmt == Format::FP4_E2M1)
+        ? 225u
+        : std::max({m_max_1, m_max_kar_cont, m_max_sch_cont,
+                    std::min<std::uint32_t>(2048u, m_max_1 * m_max_1)});
+
     struct GroupOption {
         CrtChannel ch;
         std::uint32_t log2_q16_val = 0;
     };
     std::vector<std::vector<GroupOption>> groups;
 
-    auto best_option_for_m = [&](std::uint32_t m, std::uint32_t p) -> CrtChannel {
-        // Check 1-limb first (cost 1).
-        const bool ok_1 = (fmt == Format::INT8 && m == 256u && acc_limb_cap >= 128) ||
-                          (m <= static_cast<std::uint32_t>(2 * l_single + 1));
-        if (ok_1) {
-            return CrtChannel{m, p, LimbMethod::SingleLimb, 1u,
-                              l_single, (m == 256u) ? 128 : l_single, 1};
+    std::vector<std::int32_t> tmp_d0, tmp_d1;
+    auto best_option_for_m = [&](std::uint32_t m, std::uint32_t p, bool& valid_out) -> CrtChannel {
+        valid_out = true;
+        // 1. Single-limb non-contiguous scaled cover (cost 1).
+        if (m <= 256u && single_max_abs[m] >= 0) {
+            CrtChannel ch{};
+            ch.modulus = m;
+            ch.prime_base = p;
+            ch.method = LimbMethod::SingleLimb;
+            ch.gemm_cost = 1u;
+            ch.scale_shift = scale_shift;
+            ch.limb_max = single_max_abs[m];
+            ch.sum_limb_max = single_max_abs[m];
+            ch.radix_b = 1;
+            return ch;
         }
-        // Check 2-limb Karatsuba (cost 3).
-        if (l_kar >= 1 && m <= m_max_kar) {
-            return CrtChannel{m, p, LimbMethod::TwoLimbKaratsuba, 3u, l_kar, 2 * l_kar, b_kar};
+        // 2. Two-limb Karatsuba (cost 3).
+        if (fmt == Format::FP4_E2M1) {
+            constexpr std::array<std::int32_t, 8> kKarBases = {13, 11, 9, 7, 5, 15, 17, 19};
+            for (const std::int32_t B : kKarBases) {
+                std::int32_t lmax = 0, smax = 0;
+                if (try_build_two_limb_lut_from_pairs(m, B, fp4_kar_pairs, tmp_d0, tmp_d1, lmax, smax)) {
+                    CrtChannel ch{};
+                    ch.modulus = m;
+                    ch.prime_base = p;
+                    ch.method = LimbMethod::TwoLimbKaratsuba;
+                    ch.gemm_cost = 3u;
+                    ch.scale_shift = scale_shift;
+                    ch.limb_max = lmax;
+                    ch.sum_limb_max = smax;
+                    ch.radix_b = B;
+                    return ch;
+                }
+            }
+        } else if (l_kar_cont >= 1 && m <= m_max_kar_cont) {
+            CrtChannel ch{};
+            ch.modulus = m;
+            ch.prime_base = p;
+            ch.method = LimbMethod::TwoLimbKaratsuba;
+            ch.gemm_cost = 3u;
+            ch.scale_shift = scale_shift;
+            ch.limb_max = l_kar_cont;
+            ch.sum_limb_max = 2 * l_kar_cont;
+            ch.radix_b = b_kar_cont;
+            return ch;
         }
-        // Fallback 2-limb Schoolbook (cost 4).
-        return CrtChannel{m, p, LimbMethod::TwoLimbSchoolbook, 4u, l_single, l_single, b_sch};
+        // 3. Two-limb Schoolbook (cost 4).
+        if (fmt == Format::FP4_E2M1) {
+            constexpr std::array<std::int32_t, 8> kSchBases = {13, 11, 9, 19, 24, 15, 17, 21};
+            for (const std::int32_t B : kSchBases) {
+                std::int32_t lmax = 0, smax = 0;
+                if (try_build_two_limb_lut_from_pairs(m, B, fp4_sch_pairs, tmp_d0, tmp_d1, lmax, smax)) {
+                    CrtChannel ch{};
+                    ch.modulus = m;
+                    ch.prime_base = p;
+                    ch.method = LimbMethod::TwoLimbSchoolbook;
+                    ch.gemm_cost = 4u;
+                    ch.scale_shift = scale_shift;
+                    ch.limb_max = lmax;
+                    ch.sum_limb_max = lmax;
+                    ch.radix_b = B;
+                    return ch;
+                }
+            }
+            valid_out = false;
+            return CrtChannel{};
+        }
+        if (m <= m_max_sch_cont) {
+            CrtChannel ch{};
+            ch.modulus = m;
+            ch.prime_base = p;
+            ch.method = LimbMethod::TwoLimbSchoolbook;
+            ch.gemm_cost = 4u;
+            ch.scale_shift = scale_shift;
+            ch.limb_max = c_max;
+            ch.sum_limb_max = c_max;
+            ch.radix_b = b_sch_cont;
+            return ch;
+        }
+        // Exact square of a 1-limb covered prime power (e.g., m = b1^2 with B = b1).
+        const std::uint32_t r = isqrt_u64(m);
+        if (r * r == m && r <= 256u && single_max_abs[r] >= 0) {
+            CrtChannel ch{};
+            ch.modulus = m;
+            ch.prime_base = p;
+            ch.method = LimbMethod::TwoLimbSchoolbook;
+            ch.gemm_cost = 4u;
+            ch.scale_shift = scale_shift;
+            ch.limb_max = single_max_abs[r];
+            ch.sum_limb_max = single_max_abs[r];
+            ch.radix_b = static_cast<std::int32_t>(r);
+            return ch;
+        }
+        valid_out = false;
+        return CrtChannel{};
     };
 
     for (std::uint32_t p = 2u; p <= global_m_max; ++p) {
         if (!is_prime(p)) continue;
-        // For this prime p, find the largest p^e achievable at cost 1, cost 3, and cost 4.
-        std::array<std::uint32_t, 5> best_m_by_cost{};
+        std::array<CrtChannel, 5> best_ch_by_cost{};
+        std::array<bool, 5> has_cost{};
         std::uint64_t pe = p;
         while (pe <= global_m_max) {
             const std::uint32_t m = static_cast<std::uint32_t>(pe);
             if (m >= 3u) {
-                const auto ch = best_option_for_m(m, p);
-                if (m > best_m_by_cost[ch.gemm_cost]) {
-                    best_m_by_cost[ch.gemm_cost] = m;
+                bool ok = false;
+                const auto ch = best_option_for_m(m, p, ok);
+                if (ok && (!has_cost[ch.gemm_cost] || m > best_ch_by_cost[ch.gemm_cost].modulus)) {
+                    best_ch_by_cost[ch.gemm_cost] = ch;
+                    has_cost[ch.gemm_cost] = true;
                 }
             }
             if (pe > global_m_max / p) break;
@@ -402,14 +706,13 @@ CrtScheme solve_crt_scheme(
         }
         std::vector<GroupOption> opts;
         for (std::uint32_t c : {1u, 3u, 4u}) {
-            if (best_m_by_cost[c] > 0u) {
-                // Skip strictly dominated higher-cost options that don't increase modulus.
+            if (has_cost[c]) {
                 bool dominated = false;
                 for (const auto& prev : opts) {
-                    if (prev.ch.modulus >= best_m_by_cost[c]) dominated = true;
+                    if (prev.ch.modulus >= best_ch_by_cost[c].modulus) dominated = true;
                 }
                 if (!dominated) {
-                    const auto ch = best_option_for_m(best_m_by_cost[c], p);
+                    const auto& ch = best_ch_by_cost[c];
                     opts.push_back({ch, log2_q16(ch.modulus)});
                 }
             }
@@ -479,6 +782,52 @@ CrtScheme solve_crt_scheme(
     // Sort channels largest modulus first for clean Garner conditioning & readability.
     std::sort(chosen_channels.begin(), chosen_channels.end(),
               [](const CrtChannel& a, const CrtChannel& b) { return a.modulus > b.modulus; });
+
+    // Materialize exact O(1) modular residue LUTs for every chosen channel.
+    for (auto& ch : chosen_channels) {
+        const std::uint32_t m = ch.modulus;
+        if (ch.method == LimbMethod::SingleLimb) {
+            std::int32_t mx = 0;
+            if (!try_build_single_limb_lut(m, alphabet, ch.lut_d0, mx)) {
+                throw std::runtime_error("HDET-CRT: failed to build single-limb residue LUT");
+            }
+            ch.limb_max = mx;
+            ch.sum_limb_max = mx;
+        } else if (fmt == Format::FP4_E2M1) {
+            const auto& pairs = (ch.method == LimbMethod::TwoLimbKaratsuba) ? fp4_kar_pairs : fp4_sch_pairs;
+            std::int32_t lmax = 0, smax = 0;
+            if (!try_build_two_limb_lut_from_pairs(m, ch.radix_b, pairs, ch.lut_d0, ch.lut_d1, lmax, smax)) {
+                throw std::runtime_error("HDET-CRT: failed to build FP4 two-limb residue LUT");
+            }
+            ch.limb_max = lmax;
+            ch.sum_limb_max = (ch.method == LimbMethod::TwoLimbKaratsuba) ? smax : lmax;
+        } else if (ch.method == LimbMethod::TwoLimbSchoolbook &&
+                   static_cast<std::uint64_t>(ch.radix_b) * static_cast<std::uint64_t>(ch.radix_b) == m &&
+                   ch.radix_b <= 256 && single_max_abs[static_cast<std::size_t>(ch.radix_b)] >= 0) {
+            std::vector<std::int32_t> base_lut;
+            std::int32_t mx = 0;
+            if (!try_build_single_limb_lut(static_cast<std::uint32_t>(ch.radix_b), alphabet, base_lut, mx)) {
+                throw std::runtime_error("HDET-CRT: failed to build base square LUT");
+            }
+            const std::uint32_t B = static_cast<std::uint32_t>(ch.radix_b);
+            ch.lut_d0.resize(m);
+            ch.lut_d1.resize(m);
+            for (std::uint32_t r = 0u; r < m; ++r) {
+                const std::int32_t d0 = base_lut[r % B];
+                const std::int64_t rem = static_cast<std::int64_t>(r) - static_cast<std::int64_t>(d0);
+                const std::int64_t q = (rem >= 0) ? (rem / static_cast<std::int64_t>(B))
+                                                  : -((-rem) / static_cast<std::int64_t>(B));
+                ch.lut_d0[r] = d0;
+                ch.lut_d1[r] = base_lut[mod_pos_i64(q, B)];
+            }
+            ch.limb_max = mx;
+            ch.sum_limb_max = mx;
+        } else {
+            if (!try_build_balanced_two_limb_lut(m, ch.radix_b, ch.limb_max, ch.lut_d0, ch.lut_d1)) {
+                throw std::runtime_error("HDET-CRT: failed to build balanced two-limb residue LUT");
+            }
+        }
+    }
 
     CrtScheme scheme{};
     scheme.format = fmt;
@@ -562,46 +911,50 @@ std::int64_t crt_dot_exact(
         const std::uint32_t m = ch.modulus;
         if (ch.method == LimbMethod::SingleLimb) {
             for (std::size_t k = 0; k < n; ++k) {
-                a0[k] = centered_residue(a[k], m, ch.limb_max);
-                b0[k] = centered_residue(b[k], m, ch.limb_max);
+                a0[k] = ch.lut_d0[mod_pos_i64(a[k], m)];
+                b0[k] = ch.lut_d0[mod_pos_i64(b[k], m)];
             }
             const std::int64_t prod = verified_lowp_dot(
-                scheme.format, scheme.acc_exact_bits, a0.data(), b0.data(), n, verify_format_bits);
+                scheme.format, ch.scale_shift, scheme.acc_exact_bits, a0.data(), b0.data(), n, verify_format_bits);
             residues[ci] = mod_pos_i64(prod, m);
         } else if (ch.method == LimbMethod::TwoLimbKaratsuba) {
             if (a1.size() < n) { a1.resize(n); b1.resize(n); }
             if (as.size() < n) { as.resize(n); bs.resize(n); }
             for (std::size_t k = 0; k < n; ++k) {
-                const std::int32_t ra = centered_residue(a[k], m, static_cast<std::int32_t>(m / 2u));
-                const std::int32_t rb = centered_residue(b[k], m, static_cast<std::int32_t>(m / 2u));
-                split_balanced_two_limb(ra, ch.radix_b, ch.limb_max, a0[k], a1[k]);
-                split_balanced_two_limb(rb, ch.radix_b, ch.limb_max, b0[k], b1[k]);
+                const std::uint32_t ra = mod_pos_i64(a[k], m);
+                const std::uint32_t rb = mod_pos_i64(b[k], m);
+                a0[k] = ch.lut_d0[ra];
+                a1[k] = ch.lut_d1[ra];
+                b0[k] = ch.lut_d0[rb];
+                b1[k] = ch.lut_d1[rb];
                 as[k] = a0[k] + a1[k];
                 bs[k] = b0[k] + b1[k];
             }
-            const std::int64_t p00 = verified_lowp_dot(scheme.format, scheme.acc_exact_bits, a0.data(), b0.data(), n, verify_format_bits);
-            const std::int64_t p11 = verified_lowp_dot(scheme.format, scheme.acc_exact_bits, a1.data(), b1.data(), n, verify_format_bits);
-            const std::int64_t pss = verified_lowp_dot(scheme.format, scheme.acc_exact_bits, as.data(), bs.data(), n, verify_format_bits);
-            const std::int64_t mid = pss - p00 - p11;
-            const std::int64_t B = ch.radix_b;
-            const std::int64_t comb = p00 + B * mid + (B * B) * p11;
-            residues[ci] = mod_pos_i64(comb, m);
+            const std::int64_t p00 = verified_lowp_dot(scheme.format, ch.scale_shift, scheme.acc_exact_bits, a0.data(), b0.data(), n, verify_format_bits);
+            const std::int64_t p11 = verified_lowp_dot(scheme.format, ch.scale_shift, scheme.acc_exact_bits, a1.data(), b1.data(), n, verify_format_bits);
+            const std::int64_t pss = verified_lowp_dot(scheme.format, ch.scale_shift, scheme.acc_exact_bits, as.data(), bs.data(), n, verify_format_bits);
+            const int128_t mid = static_cast<int128_t>(pss) - static_cast<int128_t>(p00) - static_cast<int128_t>(p11);
+            const int128_t B = static_cast<int128_t>(ch.radix_b);
+            const int128_t comb = static_cast<int128_t>(p00) + B * mid + (B * B) * static_cast<int128_t>(p11);
+            residues[ci] = mod_pos_i128(comb, m);
         } else {
             // TwoLimbSchoolbook (4 GEMMs)
             if (a1.size() < n) { a1.resize(n); b1.resize(n); }
             for (std::size_t k = 0; k < n; ++k) {
-                const std::int32_t ra = centered_residue(a[k], m, static_cast<std::int32_t>(m / 2u));
-                const std::int32_t rb = centered_residue(b[k], m, static_cast<std::int32_t>(m / 2u));
-                split_balanced_two_limb(ra, ch.radix_b, ch.limb_max, a0[k], a1[k]);
-                split_balanced_two_limb(rb, ch.radix_b, ch.limb_max, b0[k], b1[k]);
+                const std::uint32_t ra = mod_pos_i64(a[k], m);
+                const std::uint32_t rb = mod_pos_i64(b[k], m);
+                a0[k] = ch.lut_d0[ra];
+                a1[k] = ch.lut_d1[ra];
+                b0[k] = ch.lut_d0[rb];
+                b1[k] = ch.lut_d1[rb];
             }
-            const std::int64_t p00 = verified_lowp_dot(scheme.format, scheme.acc_exact_bits, a0.data(), b0.data(), n, verify_format_bits);
-            const std::int64_t p01 = verified_lowp_dot(scheme.format, scheme.acc_exact_bits, a0.data(), b1.data(), n, verify_format_bits);
-            const std::int64_t p10 = verified_lowp_dot(scheme.format, scheme.acc_exact_bits, a1.data(), b0.data(), n, verify_format_bits);
-            const std::int64_t p11 = verified_lowp_dot(scheme.format, scheme.acc_exact_bits, a1.data(), b1.data(), n, verify_format_bits);
-            const std::int64_t B = ch.radix_b;
-            const std::int64_t comb = p00 + B * (p01 + p10) + (B * B) * p11;
-            residues[ci] = mod_pos_i64(comb, m);
+            const std::int64_t p00 = verified_lowp_dot(scheme.format, ch.scale_shift, scheme.acc_exact_bits, a0.data(), b0.data(), n, verify_format_bits);
+            const std::int64_t p01 = verified_lowp_dot(scheme.format, ch.scale_shift, scheme.acc_exact_bits, a0.data(), b1.data(), n, verify_format_bits);
+            const std::int64_t p10 = verified_lowp_dot(scheme.format, ch.scale_shift, scheme.acc_exact_bits, a1.data(), b0.data(), n, verify_format_bits);
+            const std::int64_t p11 = verified_lowp_dot(scheme.format, ch.scale_shift, scheme.acc_exact_bits, a1.data(), b1.data(), n, verify_format_bits);
+            const int128_t B = static_cast<int128_t>(ch.radix_b);
+            const int128_t comb = static_cast<int128_t>(p00) + B * (static_cast<int128_t>(p01) + static_cast<int128_t>(p10)) + (B * B) * static_cast<int128_t>(p11);
+            residues[ci] = mod_pos_i128(comb, m);
         }
     }
     return garner_reconstruct_signed(scheme, residues.data());
