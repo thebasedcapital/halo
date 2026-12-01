@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -50,74 +51,107 @@ const std::map<std::int32_t, std::uint64_t> kScalarSizes = {
     return (value + alignment - 1u) & ~(alignment - 1u);
 }
 
+// Buffered streaming reader so reading a 15 GB / 70 GB GGUF header uses O(1) RAM.
 class Reader {
 public:
-    explicit Reader(std::vector<std::uint8_t> data) : data_(std::move(data)) {}
+    explicit Reader(const std::string& path) : in_(path, std::ios::binary) {
+        if (!in_) throw std::runtime_error("cannot open GGUF: " + path);
+        in_.seekg(0, std::ios::end);
+        const auto n = in_.tellg();
+        if (n < 0) throw std::runtime_error("cannot size GGUF: " + path);
+        size_ = static_cast<std::uint64_t>(n);
+        in_.seekg(0, std::ios::beg);
+    }
 
     [[nodiscard]] std::uint64_t pos() const { return pos_; }
-    [[nodiscard]] std::uint64_t size() const { return data_.size(); }
+    [[nodiscard]] std::uint64_t size() const { return size_; }
+
+    void read_bytes(void* dst, std::uint64_t n) {
+        require(n);
+        auto* out = static_cast<std::uint8_t*>(dst);
+        std::uint64_t rem = n;
+        while (rem > 0) {
+            if (buf_pos_ == buf_end_) refill();
+            const std::uint64_t avail = buf_end_ - buf_pos_;
+            const std::uint64_t take = std::min(rem, avail);
+            std::memcpy(out, buf_.data() + buf_pos_, static_cast<std::size_t>(take));
+            buf_pos_ += take;
+            pos_ += take;
+            out += take;
+            rem -= take;
+        }
+    }
 
     [[nodiscard]] std::uint8_t u8() {
-        require(1);
-        return data_[static_cast<std::size_t>(pos_++)];
+        std::uint8_t v = 0;
+        read_bytes(&v, 1);
+        return v;
     }
 
     [[nodiscard]] std::uint32_t u32() {
-        require(4);
-        std::uint32_t out = 0;
-        for (int i = 0; i < 4; ++i) out |= static_cast<std::uint32_t>(data_[static_cast<std::size_t>(pos_++)]) << (8 * i);
-        return out;
+        std::array<std::uint8_t, 4> b{};
+        read_bytes(b.data(), 4);
+        return static_cast<std::uint32_t>(b[0]) |
+               (static_cast<std::uint32_t>(b[1]) << 8u) |
+               (static_cast<std::uint32_t>(b[2]) << 16u) |
+               (static_cast<std::uint32_t>(b[3]) << 24u);
     }
 
-    [[nodiscard]] std::int32_t i32() {
-        return static_cast<std::int32_t>(u32());
-    }
+    [[nodiscard]] std::int32_t i32() { return static_cast<std::int32_t>(u32()); }
 
     [[nodiscard]] std::uint64_t u64() {
-        require(8);
+        std::array<std::uint8_t, 8> b{};
+        read_bytes(b.data(), 8);
         std::uint64_t out = 0;
-        for (int i = 0; i < 8; ++i) out |= static_cast<std::uint64_t>(data_[static_cast<std::size_t>(pos_++)]) << (8 * i);
+        for (int i = 0; i < 8; ++i) out |= static_cast<std::uint64_t>(b[static_cast<std::size_t>(i)]) << (8 * i);
         return out;
     }
 
-    [[nodiscard]] std::int64_t i64() {
-        return static_cast<std::int64_t>(u64());
-    }
+    [[nodiscard]] std::int64_t i64() { return static_cast<std::int64_t>(u64()); }
 
     [[nodiscard]] std::string string() {
         const auto n = u64();
         require(n);
-        std::string out(reinterpret_cast<const char*>(data_.data() + pos_), static_cast<std::size_t>(n));
-        pos_ += n;
+        if (n > 64u * 1024u * 1024u) throw std::runtime_error("GGUF string exceeds 64 MiB cap");
+        std::string out(static_cast<std::size_t>(n), '\0');
+        if (n > 0) read_bytes(out.data(), n);
         return out;
     }
 
     void skip(std::uint64_t n) {
         require(n);
+        const std::uint64_t avail = buf_end_ - buf_pos_;
+        if (n <= avail) {
+            buf_pos_ += n;
+            pos_ += n;
+            return;
+        }
         pos_ += n;
+        buf_pos_ = buf_end_ = 0;
+        in_.seekg(static_cast<std::streamoff>(pos_), std::ios::beg);
+        if (!in_) throw std::runtime_error("GGUF seek failed");
     }
 
 private:
     void require(std::uint64_t n) const {
-        if (n > data_.size() - pos_) throw std::runtime_error("truncated GGUF");
+        if (n > size_ - pos_) throw std::runtime_error("truncated GGUF");
     }
 
-    std::vector<std::uint8_t> data_;
+    void refill() {
+        in_.read(reinterpret_cast<char*>(buf_.data()), static_cast<std::streamsize>(buf_.size()));
+        const auto got = in_.gcount();
+        if (got <= 0) throw std::runtime_error("unexpected EOF reading GGUF");
+        buf_pos_ = 0;
+        buf_end_ = static_cast<std::uint64_t>(got);
+    }
+
+    std::ifstream in_;
+    std::array<std::uint8_t, 65536> buf_{};
+    std::uint64_t buf_pos_ = 0;
+    std::uint64_t buf_end_ = 0;
+    std::uint64_t size_ = 0;
     std::uint64_t pos_ = 0;
 };
-
-std::vector<std::uint8_t> read_all(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) throw std::runtime_error("cannot open GGUF: " + path);
-    in.seekg(0, std::ios::end);
-    const auto n = in.tellg();
-    if (n < 0) throw std::runtime_error("cannot size GGUF: " + path);
-    std::vector<std::uint8_t> out(static_cast<std::size_t>(n));
-    in.seekg(0, std::ios::beg);
-    if (!out.empty()) in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
-    if (!in && !out.empty()) throw std::runtime_error("cannot read GGUF: " + path);
-    return out;
-}
 
 void skip_value(Reader& r, std::int32_t type);
 
@@ -296,8 +330,8 @@ void validate_model(ModelFile& model) {
 
 }  // namespace
 
-ModelFile read_model_file(const std::string& path) {
-    Reader r(read_all(path));
+ModelFile read_model_header(const std::string& path) {
+    Reader r(path);
     ModelFile out;
     out.path = path;
     out.file_size = r.size();
@@ -341,9 +375,16 @@ ModelFile read_model_file(const std::string& path) {
     out.data_offset = out.tensors.empty() ? r.pos() : align_to(r.pos(), out.alignment);
     for (auto& tensor : out.tensors) {
         tensor.abs_offset = out.data_offset + tensor.rel_offset;
+        if (tensor.abs_offset > out.file_size || tensor.nbytes > out.file_size - tensor.abs_offset) {
+            throw std::runtime_error("GGUF tensor extends past EOF: " + tensor.name);
+        }
     }
     out.config.vocab_size = out.tokenizer.tokens.size();
+    return out;
+}
 
+ModelFile read_model_file(const std::string& path) {
+    ModelFile out = read_model_header(path);
     validate_model(out);
     return out;
 }
@@ -615,6 +656,285 @@ std::vector<std::int16_t> token_embedding_q3_12(const ModelFile& model, std::uin
 
 bool has_tied_lm_head(const ModelFile& model) {
     return model.tensor_index.find("output.weight") == model.tensor_index.end();
+}
+
+const char* ggml_type_name(std::int32_t type) noexcept {
+    switch (type) {
+        case 0: return "F32";
+        case 1: return "F16";
+        case 2: return "Q4_0";
+        case 3: return "Q4_1";
+        case 6: return "Q5_0";
+        case 7: return "Q5_1";
+        case 8: return "Q8_0";
+        case 9: return "Q8_1";
+        case 10: return "Q2_K";
+        case 11: return "Q3_K";
+        case 12: return "Q4_K";
+        case 13: return "Q5_K";
+        case 14: return "Q6_K";
+        case 15: return "Q8_K";
+        case 30: return "BF16";
+        default: return "OTHER";
+    }
+}
+
+namespace {
+
+// Returns the byte offset of the primary fp16 super-block scale inside a GGML block,
+// plus how many scale bytes exist per block (e.g. Q8_0: off=0 len=2 in 34B; Q6_K: off=208 len=2 in 210B;
+// Q4_K: off=0 len=4 in 144B [d,dmin]; Q5_K: off=0 len=4 in 176B; Q2_K: off=80 len=4 in 84B; Q3_K: off=108 len=2 in 110B).
+struct BlockScaleLayout {
+    std::uint64_t type_size = 0;
+    std::uint64_t scale_off = 0;
+    std::uint64_t scale_len = 0;  // 2 (single fp16 d) or 4 (fp16 d + fp16 dmin)
+};
+
+BlockScaleLayout block_scale_layout(std::int32_t type) noexcept {
+    switch (type) {
+        case 2:  return {18, 0, 2};    // Q4_0: d(2) + qs(16)
+        case 3:  return {20, 0, 4};    // Q4_1: d(2) + m(2) + qs(16)
+        case 6:  return {22, 0, 2};    // Q5_0: d(2) + qh(4) + qs(16)
+        case 7:  return {24, 0, 4};    // Q5_1: d(2) + m(2) + qh(4) + qs(16)
+        case 8:  return {34, 0, 2};    // Q8_0: d(2) + qs(32)
+        case 10: return {84, 80, 4};   // Q2_K: scales(16)+qs(64)+d(2)+dmin(2)
+        case 11: return {110, 108, 2}; // Q3_K: hmask(32)+qs(64)+scales(12)+d(2)
+        case 12: return {144, 0, 4};   // Q4_K: d(2)+dmin(2)+scales(12)+qs(128)
+        case 13: return {176, 0, 4};   // Q5_K: d(2)+dmin(2)+scales(12)+qh(32)+qs(128)
+        case 14: return {210, 208, 2}; // Q6_K: ql(128)+qh(64)+scales(16)+d(2)
+        default: return {0, 0, 0};
+    }
+}
+
+bool is_vocab_tensor_name(std::string_view name) noexcept {
+    return name == "token_embd.weight" ||
+           name == "output.weight" ||
+           name == "lm_head.weight" ||
+           name == "model.embed_tokens.weight" ||
+           name == "embed_tokens.weight";
+}
+
+std::int64_t fp16_ratio_permille_int(std::uint16_t a_bits, std::uint16_t b_bits) noexcept {
+    const std::int64_t a = intk::fp16_to_q8_24(a_bits);
+    const std::int64_t b = intk::fp16_to_q8_24(b_bits);
+    if (a == 0) return 0;
+    return (b * 1000) / a;
+}
+
+void inspect_slice_diff(
+    const std::uint8_t* a,
+    const std::uint8_t* b,
+    std::uint64_t len,
+    std::uint64_t base_byte_offset,
+    const BlockScaleLayout& lay,
+    std::uint64_t& bytes_changed,
+    std::uint64_t& scale_bytes_changed,
+    bool& has_fp16_scale,
+    std::uint16_t& base_scale_fp16,
+    std::uint16_t& cand_scale_fp16
+) noexcept {
+    for (std::uint64_t i = 0; i < len; ++i) {
+        if (a[i] == b[i]) continue;
+        ++bytes_changed;
+        if (lay.type_size > 0 && lay.scale_len > 0) {
+            const std::uint64_t off_in_blk = (base_byte_offset + i) % lay.type_size;
+            if (off_in_blk >= lay.scale_off && off_in_blk < lay.scale_off + lay.scale_len) {
+                ++scale_bytes_changed;
+                if (!has_fp16_scale) {
+                    const std::uint64_t pair_rel = (off_in_blk - lay.scale_off) & ~std::uint64_t{1};
+                    const std::uint64_t blk_start_in_slice =
+                        (i >= off_in_blk) ? (i - off_in_blk) : std::numeric_limits<std::uint64_t>::max();
+                    if (blk_start_in_slice != std::numeric_limits<std::uint64_t>::max() &&
+                        blk_start_in_slice + lay.scale_off + pair_rel + 1u < len) {
+                        const std::uint64_t p = blk_start_in_slice + lay.scale_off + pair_rel;
+                        base_scale_fp16 = static_cast<std::uint16_t>(a[p] | (static_cast<std::uint16_t>(a[p + 1u]) << 8u));
+                        cand_scale_fp16 = static_cast<std::uint16_t>(b[p] | (static_cast<std::uint16_t>(b[p + 1u]) << 8u));
+                        has_fp16_scale = true;
+                    }
+                }
+            }
+        }
+    }
+}
+
+}  // namespace
+
+GgufAuditReport audit_gguf_pair(
+    const std::string& base_path,
+    const std::string& cand_path,
+    std::size_t max_vocab_rows
+) {
+    const ModelFile base = read_model_header(base_path);
+    const ModelFile cand = read_model_header(cand_path);
+
+    GgufAuditReport rep{};
+    rep.base_path = base_path;
+    rep.cand_path = cand_path;
+    rep.architecture = base.config.architecture.empty() ? cand.config.architecture : base.config.architecture;
+    rep.total_tensors = base.tensors.size();
+    rep.tokenizer_changed = (base.tokenizer.tokens != cand.tokenizer.tokens ||
+                             base.tokenizer.eos_id != cand.tokenizer.eos_id ||
+                             base.tokenizer.bos_id != cand.tokenizer.bos_id);
+
+    std::ifstream fb(base_path, std::ios::binary);
+    std::ifstream fc(cand_path, std::ios::binary);
+    if (!fb || !fc) throw std::runtime_error("cannot open GGUF pair for weight-audit");
+
+    // Check header prefix identity (metadata + tensor table)
+    if (base.data_offset != cand.data_offset) {
+        rep.header_metadata_changed = true;
+    } else {
+        std::vector<std::uint8_t> hb(65536), hc(65536);
+        std::uint64_t rem = base.data_offset;
+        while (rem > 0) {
+            const std::size_t step = static_cast<std::size_t>(std::min<std::uint64_t>(rem, hb.size()));
+            fb.read(reinterpret_cast<char*>(hb.data()), static_cast<std::streamsize>(step));
+            fc.read(reinterpret_cast<char*>(hc.data()), static_cast<std::streamsize>(step));
+            if (std::memcmp(hb.data(), hc.data(), step) != 0) {
+                rep.header_metadata_changed = true;
+                break;
+            }
+            rem -= step;
+        }
+    }
+
+    constexpr std::size_t kChunk = 1024u * 1024u;
+    std::vector<std::uint8_t> buf_a(kChunk);
+    std::vector<std::uint8_t> buf_b(kChunk);
+
+    for (const auto& bt : base.tensors) {
+        rep.total_tensor_bytes += bt.nbytes;
+        const auto* ct = find_tensor(cand, bt.name);
+        const bool is_vocab = is_vocab_tensor_name(bt.name) ||
+                              (bt.dims.size() >= 2 && !base.tokenizer.tokens.empty() &&
+                               bt.dims[1] == base.tokenizer.tokens.size());
+        if (ct == nullptr || ct->type != bt.type || ct->nbytes != bt.nbytes || ct->dims != bt.dims) {
+            ++rep.modified_tensors;
+            rep.total_bytes_changed += bt.nbytes;
+            if (is_vocab) rep.vocab_bytes_changed += bt.nbytes;
+            else rep.non_vocab_bytes_changed += bt.nbytes;
+            TensorDiffSummary td{};
+            td.name = bt.name;
+            td.type = bt.type;
+            td.nbytes = bt.nbytes;
+            td.bytes_changed = bt.nbytes;
+            td.is_vocab_table = is_vocab;
+            td.missing_or_resized = true;
+            rep.modified.push_back(std::move(td));
+            continue;
+        }
+
+        fb.seekg(static_cast<std::streamoff>(bt.abs_offset), std::ios::beg);
+        fc.seekg(static_cast<std::streamoff>(ct->abs_offset), std::ios::beg);
+
+        const BlockScaleLayout lay = block_scale_layout(bt.type);
+        std::uint64_t t_bytes_changed = 0;
+        std::uint64_t t_scale_bytes = 0;
+        std::uint64_t t_rows_total = 0;
+        std::uint64_t t_rows_changed = 0;
+
+        if (is_vocab && bt.dims.size() >= 2 && bt.dims[1] > 0 && (bt.nbytes % bt.dims[1]) == 0) {
+            const std::uint64_t n_rows = bt.dims[1];
+            const std::uint64_t row_bytes = bt.nbytes / n_rows;
+            t_rows_total = n_rows;
+            if (buf_a.size() < row_bytes) {
+                buf_a.resize(static_cast<std::size_t>(row_bytes));
+                buf_b.resize(static_cast<std::size_t>(row_bytes));
+            }
+            // Stream in multi-row batches (~1 MiB) for fast memcmp on unchanged rows.
+            const std::uint64_t rows_per_batch = std::max<std::uint64_t>(1u, kChunk / std::max<std::uint64_t>(1u, row_bytes));
+            const std::size_t batch_cap = static_cast<std::size_t>(rows_per_batch * row_bytes);
+            if (buf_a.size() < batch_cap) {
+                buf_a.resize(batch_cap);
+                buf_b.resize(batch_cap);
+            }
+            for (std::uint64_t row = 0; row < n_rows; ) {
+                const std::uint64_t cnt = std::min(rows_per_batch, n_rows - row);
+                const std::size_t bytes = static_cast<std::size_t>(cnt * row_bytes);
+                fb.read(reinterpret_cast<char*>(buf_a.data()), static_cast<std::streamsize>(bytes));
+                fc.read(reinterpret_cast<char*>(buf_b.data()), static_cast<std::streamsize>(bytes));
+                if (std::memcmp(buf_a.data(), buf_b.data(), bytes) != 0) {
+                    for (std::uint64_t k = 0; k < cnt; ++k) {
+                        const std::uint8_t* ra = buf_a.data() + k * row_bytes;
+                        const std::uint8_t* rb = buf_b.data() + k * row_bytes;
+                        if (std::memcmp(ra, rb, static_cast<std::size_t>(row_bytes)) == 0) continue;
+                        ++t_rows_changed;
+                        ++rep.vocab_rows_total_changed;
+                        std::uint64_t rb_chg = 0, rs_chg = 0;
+                        bool has_sc = false;
+                        std::uint16_t sc_a = 0, sc_b = 0;
+                        inspect_slice_diff(ra, rb, row_bytes, 0, lay, rb_chg, rs_chg, has_sc, sc_a, sc_b);
+                        t_bytes_changed += rb_chg;
+                        t_scale_bytes += rs_chg;
+                        if (rep.vocab_rows.size() < max_vocab_rows) {
+                            VocabRowDiff vrd{};
+                            vrd.tensor_name = bt.name;
+                            vrd.row_id = row + k;
+                            if (vrd.row_id < base.tokenizer.tokens.size()) {
+                                vrd.token = base.tokenizer.tokens[static_cast<std::size_t>(vrd.row_id)];
+                            }
+                            vrd.bytes_changed = rb_chg;
+                            vrd.scale_bytes_changed = rs_chg;
+                            vrd.scale_only = (rb_chg > 0 && rb_chg == rs_chg);
+                            vrd.has_fp16_scale = has_sc;
+                            vrd.base_scale_fp16 = sc_a;
+                            vrd.cand_scale_fp16 = sc_b;
+                            if (has_sc) vrd.scale_ratio_permille = fp16_ratio_permille_int(sc_a, sc_b);
+                            rep.vocab_rows.push_back(std::move(vrd));
+                        }
+                    }
+                }
+                row += cnt;
+            }
+        } else {
+            std::uint64_t done = 0;
+            while (done < bt.nbytes) {
+                const std::size_t step = static_cast<std::size_t>(std::min<std::uint64_t>(kChunk, bt.nbytes - done));
+                fb.read(reinterpret_cast<char*>(buf_a.data()), static_cast<std::streamsize>(step));
+                fc.read(reinterpret_cast<char*>(buf_b.data()), static_cast<std::streamsize>(step));
+                if (std::memcmp(buf_a.data(), buf_b.data(), step) != 0) {
+                    bool dummy_has = false;
+                    std::uint16_t da = 0, db = 0;
+                    inspect_slice_diff(buf_a.data(), buf_b.data(), step, done, lay,
+                                       t_bytes_changed, t_scale_bytes, dummy_has, da, db);
+                }
+                done += step;
+            }
+        }
+
+        if (t_bytes_changed == 0) {
+            ++rep.identical_tensors;
+        } else {
+            ++rep.modified_tensors;
+            rep.total_bytes_changed += t_bytes_changed;
+            if (is_vocab) rep.vocab_bytes_changed += t_bytes_changed;
+            else rep.non_vocab_bytes_changed += t_bytes_changed;
+            TensorDiffSummary td{};
+            td.name = bt.name;
+            td.type = bt.type;
+            td.nbytes = bt.nbytes;
+            td.bytes_changed = t_bytes_changed;
+            td.scale_bytes_changed = t_scale_bytes;
+            td.rows_total = t_rows_total;
+            td.rows_changed = t_rows_changed;
+            td.is_vocab_table = is_vocab;
+            rep.modified.push_back(std::move(td));
+        }
+    }
+
+    if (rep.total_bytes_changed == 0 && !rep.header_metadata_changed && !rep.tokenizer_changed) {
+        rep.verdict = "IDENTICAL";
+    } else if (rep.vocab_rows_total_changed > 0 &&
+               (rep.non_vocab_bytes_changed == 0 ||
+                (rep.total_bytes_changed * 1000u <= rep.total_tensor_bytes &&
+                 rep.vocab_bytes_changed * 10u >= rep.total_bytes_changed * 9u))) {
+        rep.verdict = "SURGICAL_VOCAB_EDIT";
+    } else if (rep.total_tensors > 0 && rep.modified_tensors * 20u <= rep.total_tensors) {
+        rep.verdict = "SPARSE_LAYER_EDIT";
+    } else {
+        rep.verdict = "FULL_DIFF";
+    }
+    return rep;
 }
 
 }  // namespace halo::hdet1::gguf

@@ -7,6 +7,7 @@
 #include "halo_prime.hpp"
 #include "halo_mcp.hpp"
 #include "halo_weight_codecs.hpp"
+#include "halo_hdet1_gguf.hpp"
 #include "halo_png_structure.hpp"
 #include "halo_container_lane.hpp"
 #include "halo_bio_registry.hpp"
@@ -8557,6 +8558,7 @@ void usage() {
               << "  halo_archive_cli pack SOURCE OUT.halo [--profile hot|agent|archival|archive|max|dataset|checkpoint] [--codec|--force-codec auto|raw|cm|cm2|cm3|cm4|bcj-cm3|bcj-cm4|cm3-prior|cm-primed|cm2-primed|cm3-primed|hvm|llm-ac-det|llm-ac-det2|llm-ac-det2-adapt|gguf-weight|safetensors-weight|bio-fastq] [--kv-quarot] [--model MODEL.gguf] [--device cpu|cuda] [--llm-block N] [--delta] [--delta-tau F] [--delta-depth N] [--password PASS] [--parity [on|off]] [--index|--no-index] [--index-budget-floor BYTES] [--substr-index|--no-substr-index] [--solid|--no-solid] [--file-hashes] [--context|--no-context] [--hsem [--hsem-mode rabitq2|rabitq1|blockquant2|flyhash|int8] [--hsem-tap N]] [--jobs N]\n"
               << "  halo_archive_cli append ARCHIVE.halo SOURCE [--prefix DIR] [--parity on|off] [--password PASS] [--delta-depth N] [--codec auto|...]\n"
               << "  halo_archive_cli lineage ARCHIVE.halo [--json] [--password PASS]\n"
+              << "  halo_archive_cli weight-audit BASE.gguf CANDIDATE.gguf [--max-rows N] [--json]   (streaming zero-float GGUF tensor & vocab-row tamper/Lexotomy auditor)\n"
               << "  halo_archive_cli grep ARCHIVE.halo PATTERN [--limit N] [--json]   (zero-decode Move-r HMVR1 substring search; needs pack --substr-index)\n"
               << "  halo_archive_cli semantic ARCHIVE.halo (--query TEXT | --queries FILE) [--limit N]   (HSEM passage search; needs pack --hsem; env HDET1_MODEL overrides the model path)\n"
               << "  halo_archive_cli unpack ARCHIVE.halo OUT_DIR [--overwrite|--force] [--device cpu|cuda] [--password PASS] [--jobs N] [--in-place [--keep-free SIZE] [-y]]\n"
@@ -9132,6 +9134,136 @@ int main(int argc, char** argv) {
                 }
             }
             lineage_archive(argv[2], as_json, password);
+        } else if (mode == "weight-audit") {
+            if (argc < 4) {
+                usage();
+                return 2;
+            }
+            bool as_json = false;
+            std::size_t max_rows = 64;
+            for (int i = 4; i < argc; ++i) {
+                const std::string arg = argv[i];
+                if (arg == "--json") {
+                    as_json = true;
+                } else if (arg == "--max-rows") {
+                    if (i + 1 >= argc) throw std::runtime_error("missing --max-rows value");
+                    max_rows = static_cast<std::size_t>(std::stoull(argv[++i]));
+                } else {
+                    throw std::runtime_error("unknown weight-audit option: " + arg);
+                }
+            }
+            const auto t0 = std::chrono::steady_clock::now();
+            const auto rep = halo::hdet1::gguf::audit_gguf_pair(argv[2], argv[3], max_rows);
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - t0).count();
+            auto esc_tok = [](const std::string& s) {
+                std::string out;
+                out.reserve(s.size() + 4);
+                for (unsigned char c : s) {
+                    if (c == '\n') out += "\\n";
+                    else if (c == '\r') out += "\\r";
+                    else if (c == '\t') out += "\\t";
+                    else if (c < 0x20 || c == 0x7f) {
+                        char buf[8];
+                        std::snprintf(buf, sizeof(buf), "\\x%02x", static_cast<unsigned>(c));
+                        out += buf;
+                    } else out.push_back(static_cast<char>(c));
+                }
+                return out;
+            };
+            if (as_json) {
+                halo::json j = {
+                    {"verdict", rep.verdict},
+                    {"architecture", rep.architecture},
+                    {"elapsed_ms", ms},
+                    {"total_tensors", rep.total_tensors},
+                    {"identical_tensors", rep.identical_tensors},
+                    {"modified_tensors", rep.modified_tensors},
+                    {"total_tensor_bytes", rep.total_tensor_bytes},
+                    {"total_bytes_changed", rep.total_bytes_changed},
+                    {"vocab_bytes_changed", rep.vocab_bytes_changed},
+                    {"non_vocab_bytes_changed", rep.non_vocab_bytes_changed},
+                    {"header_metadata_changed", rep.header_metadata_changed},
+                    {"tokenizer_changed", rep.tokenizer_changed},
+                    {"vocab_rows_total_changed", rep.vocab_rows_total_changed},
+                };
+                halo::json jt = halo::json::array();
+                for (const auto& td : rep.modified) {
+                    jt.push_back({
+                        {"name", td.name},
+                        {"type", halo::hdet1::gguf::ggml_type_name(td.type)},
+                        {"nbytes", td.nbytes},
+                        {"bytes_changed", td.bytes_changed},
+                        {"scale_bytes_changed", td.scale_bytes_changed},
+                        {"rows_total", td.rows_total},
+                        {"rows_changed", td.rows_changed},
+                        {"is_vocab_table", td.is_vocab_table},
+                    });
+                }
+                halo::json jv = halo::json::array();
+                for (const auto& vr : rep.vocab_rows) {
+                    jv.push_back({
+                        {"tensor", vr.tensor_name},
+                        {"row_id", vr.row_id},
+                        {"token", vr.token},
+                        {"bytes_changed", vr.bytes_changed},
+                        {"scale_bytes_changed", vr.scale_bytes_changed},
+                        {"scale_only", vr.scale_only},
+                        {"has_fp16_scale", vr.has_fp16_scale},
+                        {"base_scale_fp16", vr.base_scale_fp16},
+                        {"cand_scale_fp16", vr.cand_scale_fp16},
+                        {"scale_ratio_permille", vr.scale_ratio_permille},
+                    });
+                }
+                j["modified"] = std::move(jt);
+                j["vocab_rows"] = std::move(jv);
+                std::cout << j.dump(2) << "\n";
+            } else {
+                std::cout << "HALO Weight Audit [" << rep.verdict << "] (" << ms << " ms, 0 floats, streaming)\n"
+                          << "  base:      " << rep.base_path << "\n"
+                          << "  candidate: " << rep.cand_path << "\n"
+                          << "  arch:      " << (rep.architecture.empty() ? "unknown" : rep.architecture)
+                          << " | tensors: " << rep.modified_tensors << " / " << rep.total_tensors << " modified"
+                          << " | bytes: " << rep.total_bytes_changed << " / " << rep.total_tensor_bytes << " changed"
+                          << " | meta_changed=" << (rep.header_metadata_changed ? "yes" : "no")
+                          << " | tok_changed=" << (rep.tokenizer_changed ? "yes" : "no") << "\n";
+                for (const auto& td : rep.modified) {
+                    std::cout << "  tensor: " << td.name
+                              << " [" << halo::hdet1::gguf::ggml_type_name(td.type) << "]"
+                              << " changed=" << td.bytes_changed << "/" << td.nbytes << " B"
+                              << " (scale_bytes=" << td.scale_bytes_changed << ")";
+                    if (td.is_vocab_table) {
+                        std::cout << " [VOCAB " << td.rows_changed << "/" << td.rows_total << " rows]";
+                    }
+                    std::cout << "\n";
+                }
+                if (!rep.vocab_rows.empty()) {
+                    std::cout << "  tampered vocab rows (" << rep.vocab_rows.size()
+                              << " of " << rep.vocab_rows_total_changed << " shown):\n";
+                    for (const auto& vr : rep.vocab_rows) {
+                        std::cout << "    [" << vr.tensor_name << "] row #" << vr.row_id
+                                  << " token=\"" << esc_tok(vr.token) << "\""
+                                  << " changed=" << vr.bytes_changed << " B"
+                                  << (vr.scale_only ? " [SCALE-ONLY]" : " [WEIGHTS]");
+                        if (vr.has_fp16_scale) {
+                            char hex[32];
+                            std::snprintf(hex, sizeof(hex), " fp16 0x%04x->0x%04x",
+                                          static_cast<unsigned>(vr.base_scale_fp16),
+                                          static_cast<unsigned>(vr.cand_scale_fp16));
+                            std::cout << hex;
+                            if (vr.scale_ratio_permille != 0) {
+                                const std::int64_t pm = vr.scale_ratio_permille;
+                                const std::int64_t apm = pm < 0 ? -pm : pm;
+                                std::cout << " (" << (pm < 0 ? "-" : "")
+                                          << (apm / 1000) << "."
+                                          << std::setw(3) << std::setfill('0') << (apm % 1000)
+                                          << std::setfill(' ') << "x)";
+                            }
+                        }
+                        std::cout << "\n";
+                    }
+                }
+            }
         } else if (mode == "append") {
             if (argc < 4) {
                 usage();

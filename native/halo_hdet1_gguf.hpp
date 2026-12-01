@@ -70,7 +70,59 @@ struct ModelFile {
     std::map<std::string, std::size_t> tensor_index;
 };
 
+[[nodiscard]] ModelFile read_model_header(const std::string& path);
 [[nodiscard]] ModelFile read_model_file(const std::string& path);
+
+struct VocabRowDiff {
+    std::string tensor_name;
+    std::uint64_t row_id = 0;
+    std::string token;
+    std::uint64_t bytes_changed = 0;
+    std::uint64_t scale_bytes_changed = 0;
+    bool scale_only = false;
+    bool has_fp16_scale = false;
+    std::uint16_t base_scale_fp16 = 0;
+    std::uint16_t cand_scale_fp16 = 0;
+    std::int64_t scale_ratio_permille = 0;  // e.g. 1625 == 1.625x (pure integer, 0 floats)
+};
+
+struct TensorDiffSummary {
+    std::string name;
+    std::int32_t type = 0;
+    std::uint64_t nbytes = 0;
+    std::uint64_t bytes_changed = 0;
+    std::uint64_t scale_bytes_changed = 0;
+    std::uint64_t rows_total = 0;
+    std::uint64_t rows_changed = 0;
+    bool is_vocab_table = false;
+    bool missing_or_resized = false;
+};
+
+struct GgufAuditReport {
+    std::string base_path;
+    std::string cand_path;
+    std::string architecture;
+    std::uint64_t total_tensors = 0;
+    std::uint64_t identical_tensors = 0;
+    std::uint64_t modified_tensors = 0;
+    std::uint64_t total_tensor_bytes = 0;
+    std::uint64_t total_bytes_changed = 0;
+    std::uint64_t vocab_bytes_changed = 0;
+    std::uint64_t non_vocab_bytes_changed = 0;
+    bool header_metadata_changed = false;
+    bool tokenizer_changed = false;
+    std::string verdict;  // IDENTICAL, SURGICAL_VOCAB_EDIT, SPARSE_LAYER_EDIT, FULL_DIFF
+    std::vector<TensorDiffSummary> modified;
+    std::vector<VocabRowDiff> vocab_rows;
+    std::uint64_t vocab_rows_total_changed = 0;
+};
+
+[[nodiscard]] GgufAuditReport audit_gguf_pair(
+    const std::string& base_path,
+    const std::string& cand_path,
+    std::size_t max_vocab_rows = 64
+);
+[[nodiscard]] const char* ggml_type_name(std::int32_t type) noexcept;
 [[nodiscard]] const TensorInfo* find_tensor(const ModelFile& model, const std::string& name);
 [[nodiscard]] const TensorInfo& require_tensor(const ModelFile& model, const std::string& name);
 [[nodiscard]] intk::Q8_0_Block read_q8_0_block(const ModelFile& model, const TensorInfo& tensor, std::uint64_t block_index);
