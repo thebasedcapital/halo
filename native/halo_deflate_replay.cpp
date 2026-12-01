@@ -660,9 +660,12 @@ Bytes encode(View input, Params params, View target = {}, std::size_t* search_wo
     };
     for (std::size_t pos = 0; pos < dictionary.size(); ++pos) insert(pos);
     const auto config = kConfig[params.level];
-    // A fixed per-call work budget also covers adversarial same-hash inputs.
+    // A fixed per-call work budget covers adversarial same-hash inputs while
+    // allowing legitimate repetitive zlib -9 streams (>10 MiB PDB/CIF ensembles)
+    // to both verify (encode) and reconstruct (decode) symmetrically.
     std::size_t work = 0;
-    const std::size_t work_limit = std::min<std::size_t>(512u * 1024u * 1024u, raw.size() * 256 + 1048576);
+    const std::size_t work_limit = std::min<std::size_t>(
+        4096ULL * 1024u * 1024u, raw.size() * 1024u + 1048576u);
     const auto charge = [&] {
         need(++work <= work_limit);
         if (search_work) { need(*search_work); --*search_work; }
@@ -1052,7 +1055,7 @@ std::optional<Analysis> analyze(View data, std::size_t max_inflated, std::size_t
         // Charge actual processed bytes inside encode() so early block-0 mismatches
         // on large (>128 MiB) single-member .gz files cost ~64 KiB instead of the whole file.
         std::size_t input_work = std::max<std::size_t>(512u * 1024u * 1024u, decoded.bytes.size() * 2u + 16u * 1024u * 1024u);
-        std::size_t match_work = std::max<std::size_t>(512u * 1024u * 1024u, decoded.bytes.size() * 8u);
+        std::size_t match_work = std::max<std::size_t>(2048ULL * 1024u * 1024u, decoded.bytes.size() * 256u);
         if (hint && hint->has_mode1) {
             const Params hp{
                 static_cast<unsigned>(hint->mode1_a & 15u),

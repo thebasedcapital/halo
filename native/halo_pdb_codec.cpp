@@ -79,6 +79,7 @@ enum class ColMode : std::uint8_t {
     IntDelta = 4,
     DictRle = 5,
     DictRaw = 6,
+    Periodic = 7,
 };
 
 LaneCompressOptions lane_opts() noexcept {
@@ -264,31 +265,59 @@ std::uint8_t select_byte_width(std::uint64_t max_zz) noexcept {
     return 8U;
 }
 
+// Pure-integer spatiotemporal coordinate predictor for multi-model conformational ensembles.
+// Modes:
+//   0: 1D spatial chain delta:      v[i-1]
+//   1: prev-model temporal delta:   v[i - S]
+//   2: ref-model0 temporal delta:   v[i % S]
+//   3: 2D parallelogram prev-model: v[i-1] + (v[i - S] - v[i - S - 1])
+//   4: 2D parallelogram ref-model0: v[i-1] + (v[i % S] - v[(i % S) - 1])
+inline std::int64_t predict_coord_val(
+    std::uint8_t pred_mode,
+    std::size_t i,
+    std::size_t stride,
+    const std::vector<std::int64_t>& vals
+) noexcept {
+    if (i == 0U) return 0;
+    if (pred_mode == 0U || stride == 0U || i < stride) return vals[i - 1U];
+    if (pred_mode == 1U) return vals[i - stride];
+    if (pred_mode == 2U) return vals[i % stride];
+    if (pred_mode == 3U) {
+        if ((i % stride) == 0U) return vals[i - stride];
+        return vals[i - 1U] + (vals[i - stride] - vals[i - stride - 1U]);
+    }
+    // pred_mode == 4U
+    const std::size_t r = i % stride;
+    if (r == 0U) return vals[0];
+    return vals[i - 1U] + (vals[r] - vals[r - 1U]);
+}
+
+inline unsigned u64_bit_width(std::uint64_t x) noexcept {
+    unsigned w = 1U;
+    while (x >= (std::uint64_t{1} << w) && w < 64U) ++w;
+    return w;
+}
+
 template <typename ParseFn>
 void encode_fixed_decimal_values(
     BioWriter& w,
     const std::vector<std::string_view>& vals,
     unsigned scale,
-    ParseFn&& parse_fn
+    ParseFn&& parse_fn,
+    std::size_t model_stride = 0U
 ) {
     const std::size_t n = vals.size();
-    std::vector<std::uint64_t> zz(n, 0U);
+    std::vector<std::int64_t> parsed(n, 0);
     BitPacker ok_bits;
     Bytes fb_raw;
     std::size_t fb_count = 0;
-    std::int64_t prev = 0;
-    std::uint64_t max_zz = 0;
 
     for (std::size_t i = 0; i < n; ++i) {
         std::int64_t v = 0;
         const bool ok = parse_fn(vals[i], scale, v);
         ok_bits.push(ok);
         if (ok) {
-            const std::int64_t delta = v - prev;
-            prev = v;
-            const std::uint64_t z = zigzag_enc(delta);
-            zz[i] = z;
-            if (z > max_zz) max_zz = z;
+            parsed[i] = v;
         } else {
             ++fb_count;
             put_varint(fb_raw, vals[i].size());
@@ -297,8 +326,51 @@ void encode_fixed_decimal_values(
     }
     ok_bits.flush();
 
+    std::uint8_t best_pred = 0U;
+    if (fb_count == 0U && model_stride >= 8U && model_stride < n) {
+        std::uint64_t best_cost = std::numeric_limits<std::uint64_t>::max();
+        for (std::uint8_t pm = 0U; pm <= 4U; ++pm) {
+            std::uint64_t cost = 0U;
+            for (std::size_t i = 0; i < n; ++i) {
+                const std::int64_t d = parsed[i] - predict_coord_val(pm, i, model_stride, parsed);
+                cost += u64_bit_width(zigzag_enc(d));
+            }
+            if (cost < best_cost) {
+                best_cost = cost;
+                best_pred = pm;
+            }
+        }
+    }
+
+    std::vector<std::uint64_t> zz(n, 0U);
+    std::uint64_t max_zz = 0;
+    if (best_pred == 0U) {
+        std::int64_t prev = 0;
+        BitUnpacker ok_scan{ok_bits.bytes, 0, 0, kTag};
+        for (std::size_t i = 0; i < n; ++i) {
+            const bool ok = (fb_count > 0U) ? ok_scan.next() : true;
+            if (ok) {
+                const std::int64_t delta = parsed[i] - prev;
+                prev = parsed[i];
+                const std::uint64_t z = zigzag_enc(delta);
+                zz[i] = z;
+                if (z > max_zz) max_zz = z;
+            }
+        }
+    } else {
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::int64_t delta = parsed[i] - predict_coord_val(best_pred, i, model_stride, parsed);
+            const std::uint64_t z = zigzag_enc(delta);
+            zz[i] = z;
+            if (z > max_zz) max_zz = z;
+        }
+    }
+
     const std::uint8_t bw = select_byte_width(max_zz);
-    w.u8(scale);
+    w.u8(static_cast<std::uint8_t>((scale & 0x0FU) | (best_pred << 4U)));
+    if (best_pred > 0U) {
+        w.varint(model_stride);
+    }
     w.u8(bw);
 
     const LaneCompressOptions opts = lane_opts();
@@ -324,8 +396,16 @@ std::vector<std::string> decode_fixed_decimal_values(
     std::size_t n,
     AppendFn&& append_fn
 ) {
-    const unsigned scale = r.u8();
+    const std::uint8_t scale_byte = r.u8();
+    const unsigned scale = scale_byte & 0x0FU;
+    const std::uint8_t pred_mode = static_cast<std::uint8_t>(scale_byte >> 4U);
     need(scale >= 1U && scale <= 6U, kTag, "invalid fixed decimal scale");
+    need(pred_mode <= 4U, kTag, "invalid fixed decimal pred_mode");
+    std::size_t stride = 0U;
+    if (pred_mode > 0U) {
+        stride = static_cast<std::size_t>(r.varint(n));
+        need(stride >= 1U && stride < n, kTag, "invalid fixed decimal stride");
+    }
     const std::uint8_t bw = r.u8();
     need(bw == 1U || bw == 2U || bw == 3U || bw == 4U || bw == 8U, kTag, "invalid byte width");
 
@@ -340,6 +420,7 @@ std::vector<std::string> decode_fixed_decimal_values(
     }
 
     const bool has_fb = (r.u8() != 0U);
+    need(!(pred_mode > 0U && has_fb), kTag, "spatiotemporal pred_mode incompatible with fallback");
     Bytes ok_bytes;
     Bytes fb_raw;
     if (has_fb) {
@@ -351,18 +432,29 @@ std::vector<std::string> decode_fixed_decimal_values(
     BioReader fbr(fb_raw, 0, kTag);
 
     std::vector<std::string> out(n);
-    std::int64_t prev = 0;
     Bytes tmp;
-    for (std::size_t i = 0; i < n; ++i) {
-        const bool ok = has_fb ? ok_bits.next() : true;
-        if (ok) {
-            const std::int64_t delta = zigzag_dec(zz[i]);
-            prev += delta;
+    if (pred_mode == 0U) {
+        std::int64_t prev = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const bool ok = has_fb ? ok_bits.next() : true;
+            if (ok) {
+                const std::int64_t delta = zigzag_dec(zz[i]);
+                prev += delta;
+                tmp.clear();
+                append_fn(tmp, prev, scale);
+                out[i].assign(reinterpret_cast<const char*>(tmp.data()), tmp.size());
+            } else {
+                out[i] = fbr.take_str(65536U);
+            }
+        }
+    } else {
+        std::vector<std::int64_t> vals(n, 0);
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::int64_t pred = predict_coord_val(pred_mode, i, stride, vals);
+            vals[i] = pred + zigzag_dec(zz[i]);
             tmp.clear();
-            append_fn(tmp, prev, scale);
+            append_fn(tmp, vals[i], scale);
             out[i].assign(reinterpret_cast<const char*>(tmp.data()), tmp.size());
-        } else {
-            out[i] = fbr.take_str(65536U);
         }
     }
     if (has_fb) fbr.finish("trailing bytes in fixed decimal fallback");
@@ -447,10 +539,19 @@ std::vector<std::string> decode_int_delta_values(
     return out;
 }
 
+bool is_periodic_column(const std::vector<std::string_view>& vals, std::size_t stride) noexcept {
+    if (stride == 0U || stride >= vals.size()) return false;
+    for (std::size_t i = stride; i < vals.size(); ++i) {
+        if (vals[i] != vals[i % stride]) return false;
+    }
+    return true;
+}
+
 void encode_dict_values(
     BioWriter& w,
     const std::vector<std::string_view>& vals,
-    bool allow_rle
+    bool allow_rle,
+    std::size_t model_stride = 0U
 ) {
     const std::size_t n = vals.size();
     StringDict dict;
@@ -464,6 +565,14 @@ void encode_dict_values(
     if (dict.items.size() == 1U) {
         w.u8(static_cast<std::uint8_t>(ColMode::Const));
         w.str_prefixed(dict.items[0]);
+        return;
+    }
+
+    if (model_stride >= 8U && model_stride < n && is_periodic_column(vals, model_stride)) {
+        w.u8(static_cast<std::uint8_t>(ColMode::Periodic));
+        w.varint(model_stride);
+        std::vector<std::string_view> period(vals.begin(), vals.begin() + static_cast<std::ptrdiff_t>(model_stride));
+        encode_dict_values(w, period, allow_rle, 0U);
         return;
     }
 
@@ -501,6 +610,17 @@ std::vector<std::string> decode_dict_values(
     if (mode == ColMode::Const) {
         const std::string val = r.take_str(65536U);
         for (std::size_t i = 0; i < n; ++i) out[i] = val;
+        return out;
+    }
+    if (mode == ColMode::Periodic) {
+        const std::size_t stride = static_cast<std::size_t>(r.varint(n));
+        need(stride >= 1U && stride < n, kTag, "invalid periodic dict stride");
+        const std::uint8_t inner_m = r.u8();
+        need(inner_m == static_cast<std::uint8_t>(ColMode::Const) ||
+             inner_m == static_cast<std::uint8_t>(ColMode::DictRle) ||
+             inner_m == static_cast<std::uint8_t>(ColMode::DictRaw), kTag, "invalid periodic inner dict mode");
+        const std::vector<std::string> period = decode_dict_values(r, stride, static_cast<ColMode>(inner_m));
+        for (std::size_t i = 0; i < n; ++i) out[i] = period[i % stride];
         return out;
     }
 
@@ -714,7 +834,8 @@ Bytes encode_mmcif_block(
     const MmcifSchema& schema,
     const std::vector<MmcifParsedRow>& rows,
     std::size_t row_begin,
-    std::size_t row_end
+    std::size_t row_end,
+    std::size_t model_stride = 0U
 ) {
     const std::size_t n_rows = row_end - row_begin;
     const std::size_t nc = schema.col_names.size();
@@ -871,13 +992,20 @@ Bytes encode_mmcif_block(
             continue;
         }
 
+        const std::size_t eff_stride =
+            (model_stride >= 8U && n_norm > model_stride && (n_norm % model_stride) == 0U)
+                ? model_stride
+                : 0U;
+
         const std::string_view cname = schema.col_names[c];
         if (mmcif_col_is_coord3(cname)) {
             w.u8(static_cast<std::uint8_t>(ColMode::FixedDecimal));
-            encode_fixed_decimal_values(w, col_vals, 3U, parse_fixed_decimal_strict);
+            encode_fixed_decimal_values(w, col_vals, 3U, parse_fixed_decimal_strict, eff_stride);
         } else if (mmcif_col_is_bfac2(cname)) {
             w.u8(static_cast<std::uint8_t>(ColMode::FixedDecimal));
-            encode_fixed_decimal_values(w, col_vals, 2U, parse_fixed_decimal_strict);
+            encode_fixed_decimal_values(w, col_vals, 2U, parse_fixed_decimal_strict, eff_stride);
+        } else if (eff_stride > 0U && is_periodic_column(col_vals, eff_stride)) {
+            encode_dict_values(w, col_vals, mmcif_col_allow_rle(cname), eff_stride);
         } else if (mmcif_col_is_int_delta(cname)) {
             std::size_t int_ok = 0;
             std::int64_t tmp = 0;
@@ -888,10 +1016,10 @@ Bytes encode_mmcif_block(
                 w.u8(static_cast<std::uint8_t>(ColMode::IntDelta));
                 encode_int_delta_values(w, col_vals, parse_i64_strict);
             } else {
-                encode_dict_values(w, col_vals, mmcif_col_allow_rle(cname));
+                encode_dict_values(w, col_vals, mmcif_col_allow_rle(cname), eff_stride);
             }
         } else {
-            encode_dict_values(w, col_vals, mmcif_col_allow_rle(cname));
+            encode_dict_values(w, col_vals, mmcif_col_allow_rle(cname), eff_stride);
         }
     }
 
@@ -967,6 +1095,8 @@ DecodedBlockLines decode_mmcif_block(
                 cols[c] = decode_dict_values(r, n_norm, ColMode::DictRle);
             } else if (m == static_cast<std::uint8_t>(ColMode::DictRaw)) {
                 cols[c] = decode_dict_values(r, n_norm, ColMode::DictRaw);
+            } else if (m == static_cast<std::uint8_t>(ColMode::Periodic)) {
+                cols[c] = decode_dict_values(r, n_norm, ColMode::Periodic);
             } else {
                 fail(kTag, "unknown mmcif column mode");
             }
@@ -1089,7 +1219,8 @@ struct PdbBlockSpan {
 Bytes encode_pdb_block(
     View raw,
     const std::vector<LineSpan>& all_lines,
-    const PdbBlockSpan& span
+    const PdbBlockSpan& span,
+    std::size_t model_stride = 0U
 ) {
     const std::size_t m_lines = span.line_end - span.line_begin;
     const std::size_t n_atoms = span.atom_count;
@@ -1205,21 +1336,26 @@ Bytes encode_pdb_block(
         return out;
     };
 
+    const std::size_t eff_stride =
+        (model_stride >= 8U && n_std > model_stride && (n_std % model_stride) == 0U)
+            ? model_stride
+            : 0U;
+
     encode_int_delta_values(w, slice_col(6U, 5U), parse_right_i64);                 // serial
-    encode_dict_values(w, slice_col(12U, 4U), false);                             // atom_name
-    encode_dict_values(w, slice_col(16U, 1U), true);                              // alt_loc
-    encode_dict_values(w, slice_col(17U, 3U), true);                              // res_name
-    encode_dict_values(w, slice_col(21U, 1U), true);                              // chain_id
-    encode_int_delta_values(w, slice_col(22U, 4U), parse_right_i64);               // res_seq
-    encode_dict_values(w, slice_col(26U, 1U), true);                              // icode
-    encode_fixed_decimal_values(w, slice_col(30U, 8U), 3U, parse_right_fixed_decimal);  // x
-    encode_fixed_decimal_values(w, slice_col(38U, 8U), 3U, parse_right_fixed_decimal);  // y
-    encode_fixed_decimal_values(w, slice_col(46U, 8U), 3U, parse_right_fixed_decimal);  // z
-    encode_dict_values(w, slice_col(54U, 6U), true);                              // occupancy
-    encode_fixed_decimal_values(w, slice_col(60U, 6U), 2U, parse_right_fixed_decimal);  // bfactor
-    encode_dict_values(w, slice_col(66U, 10U), true);                             // seg_area
-    encode_dict_values(w, slice_col(76U, 2U), false);                             // elem
-    encode_dict_values(w, slice_col(78U, 2U), true);                              // charge
+    encode_dict_values(w, slice_col(12U, 4U), false, eff_stride);                   // atom_name
+    encode_dict_values(w, slice_col(16U, 1U), true, eff_stride);                    // alt_loc
+    encode_dict_values(w, slice_col(17U, 3U), true, eff_stride);                    // res_name
+    encode_dict_values(w, slice_col(21U, 1U), true, eff_stride);                    // chain_id
+    encode_int_delta_values(w, slice_col(22U, 4U), parse_right_i64);                // res_seq
+    encode_dict_values(w, slice_col(26U, 1U), true, eff_stride);                    // icode
+    encode_fixed_decimal_values(w, slice_col(30U, 8U), 3U, parse_right_fixed_decimal, eff_stride);  // x
+    encode_fixed_decimal_values(w, slice_col(38U, 8U), 3U, parse_right_fixed_decimal, eff_stride);  // y
+    encode_fixed_decimal_values(w, slice_col(46U, 8U), 3U, parse_right_fixed_decimal, eff_stride);  // z
+    encode_dict_values(w, slice_col(54U, 6U), true, eff_stride);                    // occupancy
+    encode_fixed_decimal_values(w, slice_col(60U, 6U), 2U, parse_right_fixed_decimal, eff_stride);  // bfactor
+    encode_dict_values(w, slice_col(66U, 10U), true, eff_stride);                   // seg_area
+    encode_dict_values(w, slice_col(76U, 2U), false, eff_stride);                   // elem
+    encode_dict_values(w, slice_col(78U, 2U), true, eff_stride);                    // charge
 
     return w.take_bytes();
 }
@@ -1228,7 +1364,8 @@ std::vector<std::string> decode_dict_field(BioReader& r, std::size_t n) {
     const std::uint8_t m = r.u8();
     need(m == static_cast<std::uint8_t>(ColMode::Const) ||
          m == static_cast<std::uint8_t>(ColMode::DictRle) ||
-         m == static_cast<std::uint8_t>(ColMode::DictRaw), kTag, "invalid pdb dict col mode");
+         m == static_cast<std::uint8_t>(ColMode::DictRaw) ||
+         m == static_cast<std::uint8_t>(ColMode::Periodic), kTag, "invalid pdb dict col mode");
     return decode_dict_values(r, n, static_cast<ColMode>(m));
 }
 
@@ -1603,15 +1740,43 @@ BuiltContainer encode_mmcif_plain(View raw) {
     const int auth_asym_idx = schema.col_index("auth_asym_id");
     const int lbl_seq_idx = schema.col_index("label_seq_id");
     const int auth_seq_idx = schema.col_index("auth_seq_id");
+    const int model_num_idx = schema.col_index("pdbx_PDB_model_num");
 
-    const std::size_t num_blocks = (rows.size() + kAtomsPerBlock - 1U) / kAtomsPerBlock;
+    // Detect multi-model conformational ensemble stride (exact equal-sized MODEL frames).
+    std::size_t model_stride = 0U;
+    std::size_t block_atoms = kAtomsPerBlock;
+    if (model_num_idx >= 0 && rows.size() >= 64U) {
+        auto model_tok = [&](std::size_t ri) -> std::string_view {
+            const auto& r = rows[ri];
+            if (r.fallback || static_cast<std::size_t>(model_num_idx) >= r.toks.size()) return {};
+            const auto& t = r.toks[static_cast<std::size_t>(model_num_idx)];
+            return sv_of(raw, r.ls.off + t.start, t.end - t.start);
+        };
+        const std::string_view m0 = model_tok(0U);
+        if (!m0.empty()) {
+            std::size_t c0 = 0U;
+            while (c0 < rows.size() && model_tok(c0) == m0) ++c0;
+            if (c0 >= 32U && c0 <= 8192U && c0 < rows.size()) {
+                const std::string_view m1 = model_tok(c0);
+                std::size_t c1 = 0U;
+                while (c0 + c1 < rows.size() && model_tok(c0 + c1) == m1) ++c1;
+                if (!m1.empty() && m1 != m0 && c1 == c0) {
+                    model_stride = c0;
+                    const std::size_t models_per_blk = std::max<std::size_t>(2U, 8192U / model_stride);
+                    block_atoms = models_per_blk * model_stride;
+                }
+            }
+        }
+    }
+
+    const std::size_t num_blocks = (rows.size() + block_atoms - 1U) / block_atoms;
     need(num_blocks <= kMaxBlocks, kTag, "block count exceeds cap");
 
     RangeAccum ra;
     std::vector<BioBlockMeta> metas(num_blocks);
     for (std::size_t b = 0; b < num_blocks; ++b) {
-        const std::size_t rb = b * kAtomsPerBlock;
-        const std::size_t re = std::min(rows.size(), rb + kAtomsPerBlock);
+        const std::size_t rb = b * block_atoms;
+        const std::size_t re = std::min(rows.size(), rb + block_atoms);
         const std::size_t boff = rows[rb].ls.off;
         const auto& last_ls = rows[re - 1U].ls;
         const std::size_t bend = last_ls.off + last_ls.len +
@@ -1658,9 +1823,9 @@ BuiltContainer encode_mmcif_plain(View raw) {
 
     std::vector<Bytes> block_blobs(num_blocks);
     parallel_for(num_blocks, [&](std::size_t b) {
-        const std::size_t rb = b * kAtomsPerBlock;
-        const std::size_t re = std::min(rows.size(), rb + kAtomsPerBlock);
-        block_blobs[b] = encode_mmcif_block(raw, schema, rows, rb, re);
+        const std::size_t rb = b * block_atoms;
+        const std::size_t re = std::min(rows.size(), rb + block_atoms);
+        block_blobs[b] = encode_mmcif_block(raw, schema, rows, rb, re, model_stride);
     });
 
     BioWriter w;
@@ -1705,6 +1870,36 @@ BuiltContainer encode_pdb_plain(View raw) {
     const std::size_t suffix_start = last_ls.off + last_ls.len +
                                      (last_ls.eol == 0U ? 1U : (last_ls.eol == 1U ? 2U : 0U));
 
+    // Detect multi-model PDB conformational ensemble stride (MODEL/ENDMDL equal atom count).
+    std::size_t model_stride = 0U;
+    std::size_t block_atoms = kAtomsPerBlock;
+    {
+        std::vector<std::size_t> model_atom_counts;
+        std::size_t cur_m_atoms = 0U;
+        for (std::size_t li = first_atom_line; li <= last_atom_line; ++li) {
+            const std::string_view sv = sv_of(raw, all_lines[li].off, all_lines[li].len);
+            if (is_pdb_atom_line(sv)) {
+                ++cur_m_atoms;
+            } else if (sv.size() >= 6U && (sv.substr(0, 6) == "ENDMDL" || sv.substr(0, 6) == "MODEL ")) {
+                if (cur_m_atoms > 0U) {
+                    model_atom_counts.push_back(cur_m_atoms);
+                    cur_m_atoms = 0U;
+                    if (model_atom_counts.size() >= 2U) break;
+                }
+            }
+        }
+        if (cur_m_atoms > 0U && model_atom_counts.size() < 2U) {
+            model_atom_counts.push_back(cur_m_atoms);
+        }
+        if (model_atom_counts.size() >= 2U &&
+            model_atom_counts[0] >= 32U && model_atom_counts[0] <= 8192U &&
+            model_atom_counts[0] == model_atom_counts[1]) {
+            model_stride = model_atom_counts[0];
+            const std::size_t models_per_blk = std::max<std::size_t>(2U, 8192U / model_stride);
+            block_atoms = models_per_blk * model_stride;
+        }
+    }
+
     std::vector<PdbBlockSpan> spans;
     std::size_t cur_begin = first_atom_line;
     std::size_t cur_atoms = 0;
@@ -1712,7 +1907,7 @@ BuiltContainer encode_pdb_plain(View raw) {
         if (is_pdb_atom_line(sv_of(raw, all_lines[li].off, all_lines[li].len))) {
             ++cur_atoms;
         }
-        if (cur_atoms >= kAtomsPerBlock || li == last_atom_line) {
+        if (cur_atoms >= block_atoms || li == last_atom_line) {
             const std::size_t boff = all_lines[cur_begin].off;
             const auto& end_ls = all_lines[li];
             const std::size_t bend = end_ls.off + end_ls.len +
@@ -1763,7 +1958,7 @@ BuiltContainer encode_pdb_plain(View raw) {
 
     std::vector<Bytes> block_blobs(num_blocks);
     parallel_for(num_blocks, [&](std::size_t b) {
-        block_blobs[b] = encode_pdb_block(raw, all_lines, spans[b]);
+        block_blobs[b] = encode_pdb_block(raw, all_lines, spans[b], model_stride);
     });
 
     BioWriter w;
